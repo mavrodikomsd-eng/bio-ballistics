@@ -64,6 +64,10 @@ npm run dev     # http://localhost:5174/
 npm run build   # production bundle in dist/
 ```
 
+### License
+
+[MIT License](LICENSE) — free to use, modify, and distribute with attribution to `mavrodikomsd-eng`.
+
 ---
 
 <a name="русский"></a>
@@ -114,3 +118,7 @@ npm install
 npm run dev     # http://localhost:5174/
 npm run build   # сборка в dist/
 ```
+
+### Лицензия
+
+[MIT License](LICENSE) — можно свободно брать, изменять и использовать в своих проектах с указанием автора (`mavrodikomsd-eng`).
