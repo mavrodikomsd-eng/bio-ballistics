@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Bio-Ballistics — Полигон баллистики и травматологии</title>
+  <link rel="stylesheet" href="/src/style.css" />
+</head>
+<body>
+  <div id="app">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-name">Bio-Ballistics</span>
+      </div>
+
+      <div class="toolbar-group">
+        <select id="map-preset" class="tb-select" title="Карта и расстановка укрытий"></select>
+        <button id="spawn-neutral" class="tb-btn">+ Манекен</button>
+        <button id="spawn-blue" class="tb-btn faction-blue">+ Синий</button>
+        <select id="npc-weapon-blue" class="tb-select faction-blue-sel" title="Оружие синих NPC"></select>
+        <button id="spawn-red" class="tb-btn faction-red">+ Красный</button>
+        <select id="npc-weapon-red" class="tb-select faction-red-sel" title="Оружие красных NPC"></select>
+        <button id="btn-clear" class="tb-btn danger">Очистить</button>
+      </div>
+
+      <div class="toolbar-group">
+        <button id="btn-mobile-left" class="tb-btn mobile-only">Арсенал</button>
+        <button id="btn-mobile-right" class="tb-btn mobile-only">Монитор</button>
+        <button id="btn-docs" class="tb-btn docs-btn">Документация</button>
+      </div>
+    </header>
+
+    <div class="workspace">
+      <aside class="panel left-panel">
+        <div class="tabs" id="left-tabs">
+          <button data-tab="weapons" class="tab active">Оружие</button>
+          <button data-tab="armor" class="tab">Броня</button>
+          <button data-tab="med" class="tab">Медицина</button>
+          <button data-tab="props" class="tab">Объекты</button>
+        </div>
+
+        <div class="tab-pane active" id="pane-weapons">
+          <div class="sub-label">Обвесы и боеприпасы</div>
+          <div class="mods-bar" id="mods-bar"></div>
+          <div class="sub-label">Арсенал</div>
+          <div class="item-list" id="weapon-list"></div>
+        </div>
+
+        <div class="tab-pane" id="pane-armor">
+          <div class="sub-label">Персонаж: <span id="armor-target-name">Нет</span></div>
+          <div class="sub-label">Снаряжение по зонам</div>
+          <div class="item-list" id="armor-list"></div>
+        </div>
+
+        <div class="tab-pane" id="pane-med">
+          <div class="sub-label">Тактическая медицина (TCCC)</div>
+          <div class="item-list" id="med-list"></div>
+        </div>
+
+        <div class="tab-pane" id="pane-props">
+          <div class="sub-label">Укрытия и объекты (клик — спавн)</div>
+          <div class="item-list" id="prop-list"></div>
+        </div>
+      </aside>
+
+      <main class="viewport-wrap">
+        <div class="canvas-dock">
+          <div class="dock-seg" id="mode-buttons">
+            <button data-mode="shoot" class="dock-btn active" title="Огонь / Удар (клавиша 1)">Огонь</button>
+            <button data-mode="grab" class="dock-btn" title="Тащить тело или оружие (клавиша 2)">Тащить</button>
+            <button data-mode="inspect" class="dock-btn" title="Осмотр раны (клавиша 3)">Осмотр</button>
+            <button data-mode="med" class="dock-btn" title="Медицина (клавиша 4)">Лечить</button>
+          </div>
+          <div class="dock-sep"></div>
+          <div class="dock-seg">
+            <button id="btn-xray" class="dock-btn" title="Рентген (клавиша X)">Рентген</button>
+            <button id="btn-slowmo" class="dock-btn" title="Замедление времени (клавиша T)">0.25x</button>
+            <button id="btn-ai-combat" class="dock-btn active" title="Автоматический бой фракций">Бой ИИ</button>
+            <button id="btn-ai-selfaid" class="dock-btn active" title="Самопомощь при ранении">Самопомощь</button>
+          </div>
+          <div class="dock-sep"></div>
+          <div class="dock-seg" id="drone-controls">
+            <button id="btn-drone-mode" class="dock-btn" title="Режим БПЛА: Автопилот / Ручной за курсором">БПЛА: Авто</button>
+            <select id="drone-target-faction" class="dock-select" title="Кого атакуют дроны на автопилоте">
+              <option value="any">Цель: Любые</option>
+              <option value="red">Цель: Красные</option>
+              <option value="blue">Цель: Синие</option>
+            </select>
+          </div>
+        </div>
+        <canvas id="sim-canvas"></canvas>
+        <div class="hud-bottom">
+          <span id="hud-active">Инструмент: —</span>
+          <span id="hud-hint">ЛКМ — огонь · ПКМ — тащить тело или пушку · Колёсико — зум</span>
+        </div>
+      </main>
+
+      <aside class="panel right-panel">
+        <div class="panel-head">
+          <span class="panel-title">Монитор состояния</span>
+          <span id="life-status" class="status-pill alive">Сознание</span>
+        </div>
+
+        <div class="subject-bar">
+          <span id="subject-label">Персонаж #1</span>
+          <span id="subject-ai-state" class="ai-state-tag">Ожидание</span>
+        </div>
+        <div class="subject-weapon-bar">
+          <span>Оружие NPC:</span>
+          <select id="subject-weapon-select" class="tb-select"></select>
+        </div>
+
+        <canvas id="ecg-canvas" width="280" height="68"></canvas>
+
+        <div class="vitals-grid">
+          <div class="vital-box">
+            <span class="v-label">Пульс</span>
+            <span class="v-val" id="v-bpm">72</span>
+            <span class="v-unit">уд/мин</span>
+          </div>
+          <div class="vital-box">
+            <span class="v-label">Давление</span>
+            <span class="v-val" id="v-bp">120/80</span>
+            <span class="v-unit">мм рт.ст.</span>
+          </div>
+          <div class="vital-box">
+            <span class="v-label">Объём крови</span>
+            <span class="v-val" id="v-blood">5000</span>
+            <span class="v-unit">мл (из 5000)</span>
+          </div>
+          <div class="vital-box">
+            <span class="v-label">Сатурация SpO2</span>
+            <span class="v-val" id="v-spo2">99%</span>
+            <span class="v-unit">кислород</span>
+          </div>
+        </div>
+
+        <div class="sub-label">Броня и прочность</div>
+        <div id="armor-status-list" class="mini-list"></div>
+
+        <div class="sub-label">Раны и травмы (клик — детали)</div>
+        <div id="injury-list" class="injury-list"></div>
+
+        <div id="wound-detail-card" class="wound-detail hidden"></div>
+
+        <div class="sub-label">Журнал событий</div>
+        <div id="event-log" class="event-log"></div>
+      </aside>
+    </div>
+  </div>
+
+  <div id="docs-modal" class="modal hidden">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h2>Справочник: баллистика, травмы и протокол TCCC</h2>
+        <button id="btn-close-docs" class="tb-btn">Закрыть [Esc]</button>
+      </div>
+      <div class="docs-body">
+        <nav class="docs-nav" id="docs-nav"></nav>
+        <article class="docs-content" id="docs-content"></article>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>

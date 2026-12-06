@@ -1,0 +1,428 @@
+import { pointToSegmentDist } from './physics.js';
+
+export const DRONE_SPECS = {
+  fpv_kamikaze: {
+    name: 'FPV-камикадзе',
+    speed: 480,
+    diveSpeed: 820,
+    turnRate: 9.2,
+    hp: 26,
+    radius: 13,
+    blastRadius: 170,
+    shrapnel: 30,
+    blastEnergy: 165,
+    barotrauma: false,
+    payload: 0,
+    patrolAlt: 340,
+    detectRange: 880,
+    highApproach: false,
+  },
+  fpv_vog: {
+    name: 'FPV-сброс (ВОГ-17)',
+    speed: 420,
+    diveSpeed: 540,
+    turnRate: 7.8,
+    hp: 30,
+    radius: 14,
+    blastRadius: 135,
+    shrapnel: 24,
+    blastEnergy: 110,
+    barotrauma: false,
+    payload: 2,
+    patrolAlt: 370,
+    detectRange: 920,
+    highApproach: false,
+  },
+  heavy_hex: {
+    name: 'Гексакоптер «Баба-Яга»',
+    speed: 280,
+    diveSpeed: 340,
+    turnRate: 4.8,
+    hp: 145,
+    radius: 24,
+    blastRadius: 205,
+    shrapnel: 34,
+    blastEnergy: 195,
+    barotrauma: false,
+    payload: 3,
+    patrolAlt: 430,
+    detectRange: 960,
+    highApproach: false,
+  },
+  lancet: {
+    name: 'Барражирующий «Ланцет»',
+    speed: 560,
+    diveSpeed: 960,
+    turnRate: 6.2,
+    hp: 45,
+    radius: 16,
+    blastRadius: 200,
+    shrapnel: 36,
+    blastEnergy: 220,
+    barotrauma: false,
+    payload: 0,
+    patrolAlt: 500,
+    detectRange: 1150,
+    highApproach: true,
+  },
+  shahed: {
+    name: 'БПЛА «Шахед» (Герань-2)',
+    speed: 480,
+    diveSpeed: 720,
+    turnRate: 3.4,
+    hp: 175,
+    radius: 26,
+    blastRadius: 290,
+    shrapnel: 52,
+    blastEnergy: 360,
+    barotrauma: true,
+    payload: 0,
+    patrolAlt: 570,
+    detectRange: 1350,
+    highApproach: true,
+  },
+};
+
+let nextDroneId = 1;
+
+export function createDrone(world, droneType, spawnX, spawnY) {
+  const spec = DRONE_SPECS[droneType] || DRONE_SPECS.fpv_kamikaze;
+  const controlMode = world.droneControl || 'autopilot';
+  const targetFaction = world.droneTargetFaction || 'any';
+
+  const sx = Math.max(25, Math.min(world.width - 25, spawnX));
+  const sy = Math.max(25, Math.min(world.floorY - 25, spawnY));
+  const patrolDir = sx > world.width * 0.5 ? -1 : 1;
+  const ang = patrolDir > 0 ? 0 : Math.PI;
+
+  return {
+    id: nextDroneId++,
+    type: droneType,
+    spec,
+    controlMode,
+    targetFaction,
+    state: controlMode === 'manual' ? 'manual' : 'patrol',
+    patrolDir,
+    patrolTime: Math.random() * 6,
+    lockedTargetId: null,
+    x: sx,
+    y: sy,
+    vx: Math.cos(ang) * spec.speed * 0.5,
+    vy: 0,
+    angle: ang,
+    hp: spec.hp,
+    maxHp: spec.hp,
+    payloadLeft: spec.payload,
+    dropCooldown: 0.35,
+    targetPoint: { x: sx, y: world.floorY - 30 },
+    diving: false,
+    falling: false,
+    exiting: false,
+    dead: false,
+    life: 60,
+    rotorPhase: Math.random() * 10,
+  };
+}
+
+function hasLineOfSight(world, x1, y1, x2, y2) {
+  const steps = 10;
+  for (let s = 1; s < steps; s++) {
+    const t = s / steps;
+    const px = x1 + (x2 - x1) * t;
+    const py = y1 + (y2 - y1) * t;
+    for (const prp of world.props) {
+      if (prp.material === 'glass' || prp.material === 'net') continue;
+      if (Math.abs(px - prp.x) <= prp.w * 0.5 && Math.abs(py - prp.y) <= prp.h * 0.5) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+function findDroneTarget(world, drone) {
+  let best = null;
+  let bestDist = drone.spec.detectRange || 850;
+  const dir = drone.patrolDir || 1;
+  for (const p of world.people) {
+    if (p.consciousness === 'dead' || p.cardiacArrest) continue;
+    if (drone.targetFaction === 'red' && p.faction !== 'red') continue;
+    if (drone.targetFaction === 'blue' && p.faction !== 'blue') continue;
+    const dx = p.pts.chest.x - drone.x;
+    // Camera looks forward & slightly ahead-downward
+    if (dx * dir < -120) continue;
+    const d = Math.hypot(dx, p.pts.chest.y - drone.y);
+    if (d < bestDist && hasLineOfSight(world, drone.x, drone.y, p.pts.chest.x, p.pts.chest.y)) {
+      bestDist = d;
+      best = p;
+    }
+  }
+  return best;
+}
+
+export function dropDroneMunition(world, drone) {
+  if (drone.payloadLeft <= 0 || drone.dropCooldown > 0 || drone.falling) return false;
+  drone.payloadLeft--;
+  drone.dropCooldown = drone.type === 'heavy_hex' ? 0.85 : 0.6;
+  const isHeavy = drone.type === 'heavy_hex';
+  world.grenades.push({
+    x: drone.x,
+    y: drone.y + 10,
+    vx: drone.vx * 0.35,
+    vy: Math.max(40, drone.vy * 0.3 + 60),
+    fuse: 3.5,
+    isRpg: isHeavy,
+    impactDetonate: true,
+  });
+  if (world.audio?.droneDrop) world.audio.droneDrop();
+  world.log(`${drone.spec.name} #${drone.id}: сброс боеприпаса (осталось ${drone.payloadLeft}).`);
+  if (drone.payloadLeft <= 0) {
+    drone.exiting = true;
+  }
+  return true;
+}
+
+export function detonateDrone(world, drone, explodeAt, caughtInNet = false) {
+  if (drone.dead) return;
+  drone.dead = true;
+  if (caughtInNet) {
+    world.spawnSparks(drone.x, drone.y, 12);
+    explodeAt(drone.x, drone.y, 70, 8);
+    world.log(`${drone.spec.name} #${drone.id} запутался в антидроновой сетке!`);
+    return;
+  }
+
+  const s = drone.spec;
+  explodeAt(drone.x, drone.y, s.blastRadius, s.shrapnel);
+
+  // Heavy barotrauma for Shahed / heavy HE
+  if (s.barotrauma) {
+    for (const p of world.people) {
+      const d = Math.hypot(p.pts.chest.x - drone.x, p.pts.chest.y - drone.y);
+      if (d < s.blastRadius * 1.15) {
+        const k = 1 - d / (s.blastRadius * 1.15);
+        p.pain += 45 * k;
+        p.suppression = 1;
+        if (k > 0.35 && !p.ribFracture) {
+          p.ribFracture = true;
+          world.log(`#${p.id}: баротравма — перелом рёбер от ударной волны «Шахеда»!`);
+        }
+        if (k > 0.5 && !p.pneumothorax) {
+          p.pneumothorax = true;
+          p.pneumoSeverity = 0.25;
+          world.log(`#${p.id}: баротравматический ПНЕВМОТОРАКС от волны!`);
+        }
+        if (k > 0.45 && p.consciousness === 'awake') {
+          p.consciousness = 'unconscious';
+        }
+      }
+    }
+  }
+}
+
+export function stepDrones(world, dt, explodeAt) {
+  for (let i = world.drones.length - 1; i >= 0; i--) {
+    const d = world.drones[i];
+    d.life -= dt;
+    d.rotorPhase += dt * 32;
+    if (d.dropCooldown > 0) d.dropCooldown -= dt;
+
+    if (d.dead || d.life <= 0) {
+      world.drones.splice(i, 1);
+      continue;
+    }
+
+    if (d.falling) {
+      d.vy += 680 * dt;
+      d.x += d.vx * dt;
+      d.y += d.vy * dt;
+      d.angle = Math.atan2(d.vy, d.vx);
+      if (Math.random() < 0.5) {
+        world.sparks.push({
+          x: d.x, y: d.y,
+          vx: (Math.random() - 0.5) * 40,
+          vy: -30 - Math.random() * 40,
+          size: 3.5,
+          color: Math.random() < 0.5 ? '#64748b' : '#f97316',
+          life: 0.45,
+        });
+      }
+    } else if (d.exiting) {
+      d.vy = -220;
+      d.vx *= 0.98;
+      d.x += d.vx * dt;
+      d.y += d.vy * dt;
+      if (d.y < -60) {
+        world.drones.splice(i, 1);
+        continue;
+      }
+    } else {
+      let aimX = d.x + d.patrolDir * 220;
+      let aimY = Math.max(60, world.floorY - d.spec.patrolAlt + Math.sin(d.patrolTime * 2.2) * 18);
+      const isBomber = d.spec.payload > 0;
+      d.patrolTime += dt;
+
+      if (d.controlMode === 'manual') {
+        d.state = 'manual';
+        aimX = world.mouseWorld.x;
+        aimY = world.mouseWorld.y;
+      } else {
+        // Check locked target or scan for one while patrolling
+        let person = d.lockedTargetId ? world.people.find((p) => p.id === d.lockedTargetId && p.consciousness !== 'dead' && !p.cardiacArrest) : null;
+        if (!person) {
+          d.lockedTargetId = null;
+          d.diving = false;
+          d.state = 'patrol';
+          person = findDroneTarget(world, d);
+          if (person) {
+            d.lockedTargetId = person.id;
+            d.diving = true;
+            d.state = 'diving';
+            world.log(`${d.spec.name} #${d.id}: заметил цель #${person.id} — пикирование!`);
+          }
+        }
+
+        if (person) {
+          if (isBomber) {
+            aimX = person.pts.chest.x;
+            aimY = Math.max(85, person.pts.chest.y - 230);
+            if (Math.abs(d.x - person.pts.chest.x) < 28 && d.y < person.pts.chest.y - 95) {
+              dropDroneMunition(world, d);
+            }
+          } else {
+            d.diving = true;
+            d.state = 'diving';
+            aimX = person.pts.chest.x;
+            aimY = person.pts.chest.y;
+          }
+        } else {
+          // Patrol back and forth across the map
+          d.state = 'patrol';
+          if (d.x < 140) d.patrolDir = 1;
+          if (d.x > world.width - 140) d.patrolDir = -1;
+          aimX = d.x + d.patrolDir * 260;
+          aimY = Math.max(60, world.floorY - d.spec.patrolAlt + Math.sin(d.patrolTime * 2.2) * 20);
+        }
+      }
+
+      const dx = aimX - d.x;
+      const dy = aimY - d.y;
+      const desiredAng = Math.atan2(dy, dx);
+      let diff = desiredAng - d.angle;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      const maxTurn = d.spec.turnRate * dt;
+      d.angle += Math.max(-maxTurn, Math.min(maxTurn, diff));
+
+      const distToAim = Math.hypot(dx, dy);
+      const speedFactor = (d.controlMode === 'manual' && distToAim < 40) ? Math.max(0.25, distToAim / 40) : 1;
+      const activeSpeed = d.diving ? (d.spec.diveSpeed || d.spec.speed) : d.spec.speed;
+      const spd = activeSpeed * speedFactor;
+      d.vx = Math.cos(d.angle) * spd;
+      d.vy = Math.sin(d.angle) * spd;
+      d.x += d.vx * dt;
+      d.y += d.vy * dt;
+
+      // Smoke trail when diving fast
+      if (d.diving && Math.random() < 0.35) {
+        world.sparks.push({
+          x: d.x - Math.cos(d.angle) * 12,
+          y: d.y - Math.sin(d.angle) * 12,
+          vx: (Math.random() - 0.5) * 15,
+          vy: (Math.random() - 0.5) * 15,
+          size: d.type === 'shahed' ? 3.5 : 2,
+          color: 'rgba(148, 163, 184, 0.55)',
+          life: 0.35,
+        });
+      }
+    }
+
+    // Clamp horizontally
+    if (d.x < 10) { d.x = 10; d.vx = Math.abs(d.vx); }
+    if (d.x > world.width - 10) { d.x = world.width - 10; d.vx = -Math.abs(d.vx); }
+
+    // Floor hit
+    if (d.y >= world.floorY - 6) {
+      d.y = world.floorY - 6;
+      detonateDrone(world, d, explodeAt, false);
+      world.drones.splice(i, 1);
+      continue;
+    }
+
+    // Prop collision (including anti-drone nets!)
+    let hitProp = false;
+    for (const prp of world.props) {
+      if (
+        d.x + d.spec.radius > prp.x - prp.w * 0.5 &&
+        d.x - d.spec.radius < prp.x + prp.w * 0.5 &&
+        d.y + d.spec.radius > prp.y - prp.h * 0.5 &&
+        d.y - d.spec.radius < prp.y + prp.h * 0.5
+      ) {
+        if (prp.material === 'net' && d.type !== 'shahed') {
+          prp.hp -= 45;
+          detonateDrone(world, d, explodeAt, true);
+          hitProp = true;
+          break;
+        } else if (d.spec.payload === 0 || d.falling) {
+          prp.hp -= 120;
+          detonateDrone(world, d, explodeAt, false);
+          hitProp = true;
+          break;
+        }
+      }
+    }
+    if (hitProp) {
+      world.drones.splice(i, 1);
+      continue;
+    }
+
+    // Person collision (kamikaze/lancet/shahed/falling)
+    if (d.spec.payload === 0 || d.falling) {
+      let hitPerson = false;
+      for (const p of world.people) {
+        for (const seg of p.segments) {
+          if (seg.severed) continue;
+          const a = p.pts[seg.a];
+          const b = p.pts[seg.b];
+          const res = pointToSegmentDist(d.x, d.y, a.x, a.y, b.x, b.y);
+          if (res.d < seg.radius + d.spec.radius * 0.75) {
+            detonateDrone(world, d, explodeAt, false);
+            hitPerson = true;
+            break;
+          }
+        }
+        if (hitPerson) break;
+      }
+      if (hitPerson) {
+        world.drones.splice(i, 1);
+        continue;
+      }
+    }
+  }
+}
+
+export function hitDronesWithProjectile(world, x1, y1, x2, y2, proj, explodeAt) {
+  for (const d of world.drones) {
+    if (d.dead || d.falling) continue;
+    const res = pointToSegmentDist(d.x, d.y, x1, y1, x2, y2);
+    if (res.d <= d.spec.radius + 4) {
+      const dmg = Math.max(8, proj.energy * 0.22);
+      d.hp -= dmg;
+      world.spawnSparks(res.cx, res.cy, 6);
+      if (d.hp <= 0) {
+        const airDetonateChance = proj.energy >= 240 ? 0.65 : 0.42;
+        if (explodeAt && Math.random() < airDetonateChance) {
+          world.log(`${d.spec.name} #${d.id} ВЗОРВАЛСЯ в воздухе от попадания!`);
+          detonateDrone(world, d, explodeAt, false);
+        } else {
+          d.falling = true;
+          d.vx *= 0.6;
+          d.vy = 40;
+          world.log(`${d.spec.name} #${d.id} СБИТ в воздухе!`);
+        }
+      }
+      return true;
+    }
+  }
+  return false;
+}
