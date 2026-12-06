@@ -157,6 +157,49 @@ function hasLineOfSight(world, x1, y1, x2, y2) {
   return true;
 }
 
+function findValuableBuildingTarget(world, drone) {
+  const maxDist = (drone.spec.detectRange || 850) * 1.45;
+  // Base load-bearing supports near ground level
+  const supports = world.props.filter((p) =>
+    p.hp > 0
+    && p.y >= world.floorY - 220
+    && (p.material === 'concrete' || p.material === 'brick' || p.material === 'steel')
+    && p.h >= 40
+  );
+  if (supports.length === 0) return null;
+
+  let bestSupport = null;
+  let bestScore = -1;
+  for (const sup of supports) {
+    const dist = Math.hypot(sup.x - drone.x, sup.y - drone.y);
+    if (dist > maxDist) continue;
+    // Measure structural value: height/stories above this support + high-value assets nearby
+    let blocksAbove = 0;
+    let maxHeightAbove = 0;
+    let valuableAssets = 0;
+    for (const other of world.props) {
+      if (other === sup || other.hp <= 0) continue;
+      if (Math.abs(other.x - sup.x) < 260) {
+        if (other.y < sup.y - 30) {
+          blocksAbove++;
+          maxHeightAbove = Math.max(maxHeightAbove, sup.y - other.y);
+        }
+        if (other.material === 'ammo' || other.material === 'barrel' || other.material === 'vehicle' || other.id === 'ew_jammer') {
+          valuableAssets++;
+        }
+      }
+    }
+    // Only consider valuable buildings (multi-story / load-bearing clusters or fortified with high-value assets)
+    if (blocksAbove < 3 && valuableAssets === 0) continue;
+    const score = blocksAbove * 14 + maxHeightAbove * 0.12 + valuableAssets * 45 - dist * 0.05;
+    if (score > bestScore) {
+      bestScore = score;
+      bestSupport = sup;
+    }
+  }
+  return bestSupport;
+}
+
 function findDroneTarget(world, drone) {
   let best = null;
   let bestDist = drone.spec.detectRange || 850;
@@ -353,22 +396,61 @@ export function stepDrones(world, dt, explodeAt) {
         aimX = world.mouseWorld.x;
         aimY = world.mouseWorld.y;
       } else {
-        // Check locked target or scan for one while patrolling
+        // Check locked building support (when demolition mode is enabled) or locked person
+        let lockedProp = world.droneDemolishBuildings && d.lockedProp && d.lockedProp.hp > 0 && world.props.includes(d.lockedProp)
+          ? d.lockedProp
+          : null;
+        if (!world.droneDemolishBuildings) d.lockedProp = null;
+
         let person = d.lockedTargetId ? world.people.find((p) => p.id === d.lockedTargetId && p.consciousness !== 'dead' && !p.cardiacArrest) : null;
-        if (!person) {
+        if (!person && !lockedProp) {
           d.lockedTargetId = null;
+          d.lockedProp = null;
           d.diving = false;
           d.state = 'patrol';
-          person = findDroneTarget(world, d);
-          if (person) {
-            d.lockedTargetId = person.id;
-            d.diving = true;
-            d.state = 'diving';
-            world.log(`${d.spec.name} #${d.id}: заметил цель #${person.id} — пикирование!`);
+          if (world.droneDemolishBuildings) {
+            lockedProp = findValuableBuildingTarget(world, d);
+            if (lockedProp) {
+              d.lockedProp = lockedProp;
+              d.diving = true;
+              d.state = 'diving';
+              world.log(`${d.spec.name} #${d.id}: обнаружено ценное здание — атака в основание!`);
+            }
+          }
+          if (!lockedProp) {
+            person = findDroneTarget(world, d);
+            if (person) {
+              d.lockedTargetId = person.id;
+              d.diving = true;
+              d.state = 'diving';
+              world.log(`${d.spec.name} #${d.id}: заметил цель #${person.id} — пикирование!`);
+            }
           }
         }
 
-        if (person) {
+        if (lockedProp) {
+          const distToProp = Math.hypot(lockedProp.x - d.x, lockedProp.y - d.y);
+          if (isBomber) {
+            aimX = lockedProp.x;
+            const highRoof = getHighestObstacleTopAhead(world, d.x, Math.sign(lockedProp.x - d.x) || 1, 200);
+            aimY = Math.max(70, Math.min(lockedProp.y - 230, highRoof - 110));
+            if (Math.abs(d.x - lockedProp.x) < 32 && d.y < lockedProp.y - 95) {
+              dropDroneMunition(world, d);
+            }
+          } else {
+            // Approach low toward the building's base support so it collapses from below
+            d.diving = true;
+            d.state = 'diving';
+            aimX = lockedProp.x;
+            aimY = lockedProp.y;
+            if (distToProp > 240 && d.y < lockedProp.y - 120) {
+              // Descend ahead of the building rather than diving into upper floors
+              const side = Math.sign(d.x - lockedProp.x) || 1;
+              aimX = lockedProp.x + side * 190;
+              aimY = lockedProp.y;
+            }
+          }
+        } else if (person) {
           const hasLoS = hasLineOfSight(world, d.x, d.y, person.pts.chest.x, person.pts.chest.y);
           const distToTgt = Math.hypot(person.pts.chest.x - d.x, person.pts.chest.y - d.y);
           if (isBomber) {
@@ -406,7 +488,7 @@ export function stepDrones(world, dt, explodeAt) {
       // Forward collision avoidance in autopilot (prevent flying blindly into walls unless close to locked target)
       if (d.controlMode !== 'manual') {
         const obs = isObstacleAt(world, d.x + d.vx * 0.35, d.y + d.vy * 0.35, 22);
-        if (obs && (!d.diving || Math.hypot(aimX - d.x, aimY - d.y) > 135)) {
+        if (obs && obs !== d.lockedProp && (!d.diving || Math.hypot(aimX - d.x, aimY - d.y) > 135)) {
           aimY = Math.min(aimY, obs.y - obs.h * 0.5 - 95);
         }
       }

@@ -32,6 +32,7 @@ const world = {
   activeMods: new Set(),
   droneControl: 'autopilot', // 'autopilot' | 'manual'
   droneTargetFaction: 'any', // 'any' | 'red' | 'blue'
+  droneDemolishBuildings: false,
   npcWeaponBlue: 'ak74',
   npcWeaponRed: 'ak74',
   npcGearPreset: 'default',
@@ -1006,6 +1007,16 @@ function populateSelectors() {
   const droneTargetSel = document.getElementById('drone-target-faction');
   if (droneTargetSel) {
     droneTargetSel.onchange = () => { world.droneTargetFaction = droneTargetSel.value; };
+  }
+  const droneDemoBtn = document.getElementById('btn-drone-demo');
+  if (droneDemoBtn) {
+    droneDemoBtn.onclick = () => {
+      world.droneDemolishBuildings = !world.droneDemolishBuildings;
+      droneDemoBtn.classList.toggle('active', world.droneDemolishBuildings);
+      world.log(world.droneDemolishBuildings
+        ? 'БПЛА: включён приоритет сноса ценных зданий (атака в основание).'
+        : 'БПЛА: приоритет сноса зданий выключен.');
+    };
   }
 }
 populateSelectors();
