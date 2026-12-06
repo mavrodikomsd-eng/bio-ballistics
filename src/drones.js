@@ -49,6 +49,23 @@ export const DRONE_SPECS = {
     detectRange: 960,
     highApproach: false,
   },
+  cluster_hex: {
+    name: 'Гексакоптер (Кассетный)',
+    speed: 270,
+    diveSpeed: 330,
+    turnRate: 4.6,
+    hp: 150,
+    radius: 24,
+    blastRadius: 150,
+    shrapnel: 24,
+    blastEnergy: 140,
+    barotrauma: false,
+    payload: 2,
+    isCluster: true,
+    patrolAlt: 460,
+    detectRange: 980,
+    highApproach: false,
+  },
   lancet: {
     name: 'Барражирующий «Ланцет»',
     speed: 560,
@@ -163,16 +180,17 @@ function findDroneTarget(world, drone) {
 export function dropDroneMunition(world, drone) {
   if (drone.payloadLeft <= 0 || drone.dropCooldown > 0 || drone.falling) return false;
   drone.payloadLeft--;
-  drone.dropCooldown = drone.type === 'heavy_hex' ? 0.85 : 0.6;
+  drone.dropCooldown = drone.type === 'heavy_hex' || drone.type === 'cluster_hex' ? 0.95 : 0.6;
   const isHeavy = drone.type === 'heavy_hex';
   world.grenades.push({
     x: drone.x,
     y: drone.y + 10,
     vx: drone.vx * 0.35,
     vy: Math.max(40, drone.vy * 0.3 + 60),
-    fuse: 3.5,
+    fuse: drone.spec.isCluster ? 0.45 : 3.5,
     isRpg: isHeavy,
-    impactDetonate: true,
+    isCluster: !!drone.spec.isCluster,
+    impactDetonate: !drone.spec.isCluster,
   });
   if (world.audio?.droneDrop) world.audio.droneDrop();
   world.log(`${drone.spec.name} #${drone.id}: сброс боеприпаса (осталось ${drone.payloadLeft}).`);
@@ -220,6 +238,31 @@ export function detonateDrone(world, drone, explodeAt, caughtInNet = false) {
   }
 }
 
+function isObstacleAt(world, px, py, pad = 22) {
+  if (!world.props) return null;
+  for (const prp of world.props) {
+    if (prp.material === 'glass' || prp.material === 'net') continue;
+    if (Math.abs(px - prp.x) <= prp.w * 0.5 + pad && Math.abs(py - prp.y) <= prp.h * 0.5 + pad) {
+      return prp;
+    }
+  }
+  return null;
+}
+
+function getHighestObstacleTopAhead(world, x, dirX, range = 220) {
+  let minY = world.floorY;
+  if (!world.props) return minY;
+  for (const prp of world.props) {
+    if (prp.material === 'glass' || prp.material === 'net') continue;
+    const dx = prp.x - x;
+    if (dx * dirX >= -40 && Math.abs(dx) <= range + prp.w * 0.5) {
+      const top = prp.y - prp.h * 0.5;
+      if (top < minY) minY = top;
+    }
+  }
+  return minY;
+}
+
 export function stepDrones(world, dt, explodeAt) {
   for (let i = world.drones.length - 1; i >= 0; i--) {
     const d = world.drones[i];
@@ -262,6 +305,49 @@ export function stepDrones(world, dt, explodeAt) {
       const isBomber = d.spec.payload > 0;
       d.patrolTime += dt;
 
+      // Check EW Jammer domes & player Anti-Drone Gun beam
+      let jammed = false;
+      if (d.type !== 'shahed') {
+        if (world.props) {
+          for (const prp of world.props) {
+            if (prp.material === 'ew' && prp.hp > 0) {
+              if (Math.hypot(d.x - prp.x, d.y - prp.y) <= (prp.ewRadius || 420)) {
+                jammed = true;
+                break;
+              }
+            }
+          }
+        }
+        if (!jammed && world.ewBeam && world.ewBeam.active) {
+          const bx = d.x - world.ewBeam.x;
+          const by = d.y - world.ewBeam.y;
+          const dist = Math.hypot(bx, by);
+          if (dist < 500) {
+            let angDiff = Math.atan2(by, bx) - world.ewBeam.angle;
+            while (angDiff > Math.PI) angDiff -= Math.PI * 2;
+            while (angDiff < -Math.PI) angDiff += Math.PI * 2;
+            if (Math.abs(angDiff) < 0.28) jammed = true;
+          }
+        }
+      }
+      d.jammed = jammed;
+      if (jammed) {
+        d.lockedTargetId = null;
+        d.diving = false;
+        d.jamTimer = (d.jamTimer || 0) + dt;
+        d.angle += Math.sin(d.patrolTime * 26) * 7 * dt;
+        if (Math.random() < 0.3) world.spawnSparks(d.x, d.y, 1);
+        if (d.jamTimer > 0.55) {
+          d.falling = true;
+          d.vx *= 0.5;
+          d.vy = 50;
+          world.log(`${d.spec.name} #${d.id} ПОДАВЛЕН РЭБ!`);
+          continue;
+        }
+      } else {
+        d.jamTimer = Math.max(0, (d.jamTimer || 0) - dt);
+      }
+
       if (d.controlMode === 'manual') {
         d.state = 'manual';
         aimX = world.mouseWorld.x;
@@ -283,12 +369,22 @@ export function stepDrones(world, dt, explodeAt) {
         }
 
         if (person) {
+          const hasLoS = hasLineOfSight(world, d.x, d.y, person.pts.chest.x, person.pts.chest.y);
+          const distToTgt = Math.hypot(person.pts.chest.x - d.x, person.pts.chest.y - d.y);
           if (isBomber) {
             aimX = person.pts.chest.x;
-            aimY = Math.max(85, person.pts.chest.y - 230);
+            const highRoof = getHighestObstacleTopAhead(world, d.x, Math.sign(person.pts.chest.x - d.x) || 1, 200);
+            aimY = Math.max(70, Math.min(person.pts.chest.y - 230, highRoof - 110));
             if (Math.abs(d.x - person.pts.chest.x) < 28 && d.y < person.pts.chest.y - 95) {
               dropDroneMunition(world, d);
             }
+          } else if (!hasLoS && distToTgt > 130) {
+            // Obstacle blocking direct dive: climb above roof/wall and flank!
+            d.state = 'patrol';
+            d.diving = false;
+            const highRoof = getHighestObstacleTopAhead(world, d.x, Math.sign(person.pts.chest.x - d.x) || 1, 240);
+            aimX = person.pts.chest.x;
+            aimY = Math.max(65, Math.min(d.y - 90, highRoof - 105));
           } else {
             d.diving = true;
             d.state = 'diving';
@@ -296,12 +392,22 @@ export function stepDrones(world, dt, explodeAt) {
             aimY = person.pts.chest.y;
           }
         } else {
-          // Patrol back and forth across the map
+          // Smart patrol: fly over buildings & climb over obstacles ahead
           d.state = 'patrol';
           if (d.x < 140) d.patrolDir = 1;
           if (d.x > world.width - 140) d.patrolDir = -1;
+          const highRoof = getHighestObstacleTopAhead(world, d.x, d.patrolDir, 260);
+          const basePatrolY = world.floorY - d.spec.patrolAlt + Math.sin(d.patrolTime * 2.2) * 20;
           aimX = d.x + d.patrolDir * 260;
-          aimY = Math.max(60, world.floorY - d.spec.patrolAlt + Math.sin(d.patrolTime * 2.2) * 20);
+          aimY = Math.max(60, Math.min(basePatrolY, highRoof - 120));
+        }
+      }
+
+      // Forward collision avoidance in autopilot (prevent flying blindly into walls unless close to locked target)
+      if (d.controlMode !== 'manual') {
+        const obs = isObstacleAt(world, d.x + d.vx * 0.35, d.y + d.vy * 0.35, 22);
+        if (obs && (!d.diving || Math.hypot(aimX - d.x, aimY - d.y) > 135)) {
+          aimY = Math.min(aimY, obs.y - obs.h * 0.5 - 95);
         }
       }
 
@@ -317,7 +423,7 @@ export function stepDrones(world, dt, explodeAt) {
       const distToAim = Math.hypot(dx, dy);
       const speedFactor = (d.controlMode === 'manual' && distToAim < 40) ? Math.max(0.25, distToAim / 40) : 1;
       const activeSpeed = d.diving ? (d.spec.diveSpeed || d.spec.speed) : d.spec.speed;
-      const spd = activeSpeed * speedFactor;
+      const spd = activeSpeed * speedFactor * (d.jammed ? 0.55 : 1);
       d.vx = Math.cos(d.angle) * spd;
       d.vy = Math.sin(d.angle) * spd;
       d.x += d.vx * dt;

@@ -1,4 +1,47 @@
+let _patternsCache = null;
+function getTextures(ctx) {
+  if (_patternsCache) return _patternsCache;
+  const makePattern = (w, h, drawFn) => {
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    drawFn(c.getContext('2d'), w, h);
+    return ctx.createPattern(c, 'repeat');
+  };
+  const concrete = makePattern(32, 32, (p, w, h) => {
+    p.fillStyle = '#4f5660';
+    p.fillRect(0, 0, w, h);
+    for (let i = 0; i < 24; i++) {
+      p.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.09)';
+      p.fillRect((i * 7) % w, (i * 11) % h, 2, 2);
+    }
+  });
+  const wood = makePattern(32, 32, (p, w, h) => {
+    p.fillStyle = '#784e2a';
+    p.fillRect(0, 0, w, h);
+    p.strokeStyle = 'rgba(30, 15, 5, 0.22)';
+    p.lineWidth = 1;
+    for (let y = 4; y < h; y += 6) {
+      p.beginPath(); p.moveTo(0, y); p.lineTo(w, y + ((y % 12) ? 1 : -1)); p.stroke();
+    }
+  });
+  const brick = makePattern(24, 16, (p, w, h) => {
+    p.fillStyle = '#7c3a2d';
+    p.fillRect(0, 0, w, h);
+    p.strokeStyle = 'rgba(203, 213, 225, 0.25)';
+    p.lineWidth = 1;
+    p.beginPath();
+    p.moveTo(0, 8); p.lineTo(w, 8);
+    p.moveTo(0, 0); p.lineTo(0, 8);
+    p.moveTo(12, 8); p.lineTo(12, 16);
+    p.stroke();
+  });
+  _patternsCache = { concrete, wood, brick };
+  return _patternsCache;
+}
+
 export function renderWorld(ctx, world) {
+  const textures = getTextures(ctx);
   const { width, floorY, xrayMode, camera } = world;
   const vw = world.viewWidth || width;
   const vh = world.viewHeight || world.height;
@@ -8,21 +51,34 @@ export function renderWorld(ctx, world) {
   ctx.fillRect(0, 0, vw, vh);
 
   ctx.save();
-  ctx.translate(camera.x, camera.y);
+  const shakeX = world.cameraShake ? (Math.random() - 0.5) * world.cameraShake : 0;
+  const shakeY = world.cameraShake ? (Math.random() - 0.5) * world.cameraShake : 0;
+  ctx.translate(camera.x + shakeX, camera.y + shakeY);
   ctx.scale(camera.zoom, camera.zoom);
 
-  // Subtle lab grid
+  // Camera frustum bounds in world coordinates for culling
+  const cullPad = 180;
+  const viewLeft = -camera.x / camera.zoom - cullPad;
+  const viewRight = (vw - camera.x) / camera.zoom + cullPad;
+  const viewTop = -camera.y / camera.zoom - cullPad;
+  const viewBottom = (vh - camera.y) / camera.zoom + cullPad;
+
+  // Subtle lab grid (culled to visible viewport)
   ctx.strokeStyle = xrayMode ? 'rgba(56, 189, 248, 0.065)' : 'rgba(255, 255, 255, 0.03)';
   ctx.lineWidth = 1 / camera.zoom;
   const grid = 40;
+  const gxStart = Math.max(-200, Math.floor(viewLeft / grid) * grid);
+  const gxEnd = Math.min(width + 200, Math.ceil(viewRight / grid) * grid);
+  const gyStart = Math.max(-400, Math.floor(viewTop / grid) * grid);
+  const gyEnd = Math.min(floorY, Math.ceil(viewBottom / grid) * grid);
   ctx.beginPath();
-  for (let x = -200; x <= width + 200; x += grid) {
-    ctx.moveTo(x, -400);
-    ctx.lineTo(x, floorY);
+  for (let x = gxStart; x <= gxEnd; x += grid) {
+    ctx.moveTo(x, gyStart);
+    ctx.lineTo(x, gyEnd);
   }
-  for (let y = -400; y < floorY; y += grid) {
-    ctx.moveTo(-200, y);
-    ctx.lineTo(width + 200, y);
+  for (let y = gyStart; y < gyEnd; y += grid) {
+    ctx.moveTo(gxStart, y);
+    ctx.lineTo(gxEnd, y);
   }
   ctx.stroke();
 
@@ -45,6 +101,19 @@ export function renderWorld(ctx, world) {
   ctx.moveTo(-400, floorY);
   ctx.lineTo(width + 400, floorY);
   ctx.stroke();
+
+  // Explosion scorch craters on floor
+  if (world.scorchMarks) {
+    for (const sc of world.scorchMarks) {
+      ctx.fillStyle = 'rgba(9, 11, 16, 0.72)';
+      ctx.beginPath();
+      ctx.ellipse(sc.x, floorY + 2, sc.rx, 4.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(30, 41, 59, 0.5)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    }
+  }
 
   // Floor blood puddles
   for (const puddle of world.puddles) {
@@ -70,15 +139,35 @@ export function renderWorld(ctx, world) {
     ctx.setLineDash([]);
   }
 
-  // Grenades & RPGs
+  // Grenades, RPGs, Javelin & Mortar shells
   for (const g of world.grenades) {
-    ctx.fillStyle = g.isRpg ? '#65a30d' : '#4d7c0f';
-    ctx.beginPath();
-    ctx.arc(g.x, g.y, g.isRpg ? 6 : 5, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = '#ecfccb';
-    ctx.lineWidth = 1;
-    ctx.stroke();
+    if (g.isJavelin) {
+      ctx.save();
+      ctx.translate(g.x, g.y);
+      ctx.rotate(Math.atan2(g.vy, g.vx));
+      ctx.fillStyle = '#e2e8f0';
+      ctx.fillRect(-10, -2.5, 20, 5);
+      ctx.fillStyle = '#f97316';
+      ctx.beginPath(); ctx.arc(-12, 0, 3.5, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+    } else if (g.isMortar) {
+      ctx.save();
+      ctx.translate(g.x, g.y);
+      ctx.rotate(Math.atan2(g.vy, g.vx));
+      ctx.fillStyle = '#4d7c0f';
+      ctx.beginPath(); ctx.ellipse(0, 0, 7, 3.5, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#94a3b8';
+      ctx.fillRect(-8, -3, 3, 6);
+      ctx.restore();
+    } else {
+      ctx.fillStyle = g.isRpg ? '#65a30d' : '#4d7c0f';
+      ctx.beginPath();
+      ctx.arc(g.x, g.y, g.isRpg ? 6 : 5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#ecfccb';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    }
   }
 
   // Drones (FPV, VOG-drop, Heavy Hexacopter, Lancet, Shahed)
@@ -250,6 +339,12 @@ export function renderWorld(ctx, world) {
       ctx.restore();
 
       // Drone HUD tag + HP bar
+      if (d.jammed) {
+        ctx.font = '700 10px monospace';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#38bdf8';
+        ctx.fillText('РЭБ!', d.x, d.y - d.spec.radius - 15);
+      }
       if (d.hp < d.maxHp || d.controlMode === 'manual') {
         const bw = 28;
         ctx.fillStyle = 'rgba(0,0,0,0.6)';
@@ -262,6 +357,10 @@ export function renderWorld(ctx, world) {
 
   // Props (crates, concrete, steel shields, glass, fuel barrels, sandbags, nets, ammo)
   for (const prop of world.props) {
+    const rMax = Math.max(prop.w, prop.h) * 0.75 + 40;
+    if (prop.x + rMax < viewLeft || prop.x - rMax > viewRight || prop.y + rMax < viewTop || prop.y - rMax > viewBottom) {
+      continue;
+    }
     ctx.save();
     ctx.translate(prop.x, prop.y);
     if (prop.angle) ctx.rotate(prop.angle);
@@ -291,8 +390,213 @@ export function renderWorld(ctx, world) {
         ctx.fill();
         ctx.stroke();
       }
+    } else if (prop.material === 'ew') {
+      // EW Jammer station + pulsing cyan dome
+      const rad = prop.ewRadius || 420;
+      ctx.save();
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.18)';
+      ctx.fillStyle = 'rgba(56, 189, 248, 0.035)';
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([6, 6]);
+      ctx.beginPath();
+      ctx.arc(0, 0, rad, Math.PI, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+
+      ctx.fillStyle = '#1e3a5f';
+      ctx.fillRect(-prop.w * 0.5, -prop.h * 0.5 + 12, prop.w, prop.h - 12);
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(-prop.w * 0.5, -prop.h * 0.5 + 12, prop.w, prop.h - 12);
+      ctx.fillStyle = '#64748b';
+      ctx.fillRect(-3, -prop.h * 0.5, 6, 14);
+      ctx.fillStyle = '#38bdf8';
+      ctx.beginPath(); ctx.arc(0, -prop.h * 0.5, 5, 0, Math.PI * 2); ctx.fill();
+    } else if (prop.material === 'vehicle') {
+      const dmgPct = prop.hp / prop.maxHp;
+      if (prop.vehicleType === 'btr') {
+        // Detailed Full-Scale BTR-80 (680x245) — taller & much longer than a soldier
+        ctx.fillStyle = prop.color;
+        ctx.strokeStyle = '#18181b';
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        ctx.moveTo(-325, 36);
+        ctx.lineTo(-292, -62);
+        ctx.lineTo(222, -68);
+        ctx.lineTo(332, -10);
+        ctx.lineTo(324, 52);
+        ctx.lineTo(-312, 52);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        // Upper armor bevel & water-jet trim vane
+        ctx.fillStyle = 'rgba(255,255,255,0.06)';
+        ctx.fillRect(-260, -68, 470, 8);
+        ctx.fillStyle = '#1f2937';
+        ctx.fillRect(320, 8, 16, 18); // bow bumper
+
+        // Side crew hatches, firing ports & vision triplexes
+        ctx.strokeStyle = '#1e293b';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(-115, -36, 66, 56);
+        ctx.strokeRect(42, -36, 54, 48);
+        ctx.fillStyle = '#0f172a';
+        for (const px of [-210, -155, -20, 120, 175]) {
+          ctx.beginPath(); ctx.arc(px, -38, 6, 0, Math.PI * 2); ctx.fill();
+        }
+        // Driver armored windshield slit + headlight
+        ctx.fillStyle = 'rgba(125, 211, 252, 0.45)';
+        ctx.fillRect(190, -52, 34, 12);
+        ctx.fillStyle = '#fde047';
+        ctx.fillRect(320, -6, 8, 10);
+
+        // Turret + 14.5mm KPVT + coax 7.62mm + smoke launchers
+        ctx.fillStyle = '#2d372b';
+        ctx.strokeStyle = '#18181b';
+        ctx.beginPath();
+        ctx.moveTo(-88, -68); ctx.lineTo(-52, -120); ctx.lineTo(44, -120); ctx.lineTo(74, -68);
+        ctx.closePath(); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = '#1f2937';
+        ctx.fillRect(56, -102, 146, 11); // 14.5mm barrel
+        ctx.fillRect(194, -105, 14, 17); // muzzle brake
+        ctx.fillRect(-74, -96, 18, 12); // Tucha smoke grenade rack
+        ctx.fillStyle = '#38bdf8';
+        ctx.fillRect(24, -114, 12, 8); // optic sight
+
+        // 4 heavy 8x8 wheels with deep treads & hubs
+        for (const wx of [-230, -96, 96, 230]) {
+          ctx.fillStyle = '#0f172a';
+          ctx.beginPath(); ctx.arc(wx, 68, 52, 0, Math.PI * 2); ctx.fill();
+          ctx.strokeStyle = '#334155';
+          ctx.lineWidth = 3;
+          ctx.beginPath(); ctx.arc(wx, 68, 42, 0, Math.PI * 2); ctx.stroke();
+          ctx.fillStyle = '#1e293b';
+          ctx.beginPath(); ctx.arc(wx, 68, 25, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = '#64748b';
+          ctx.beginPath(); ctx.arc(wx, 68, 8, 0, Math.PI * 2); ctx.fill();
+        }
+      } else {
+        // Detailed Full-Scale Pickup / MOG PVO Pickup (480x185) — cab roof ~soldier head height
+        ctx.fillStyle = prop.color;
+        ctx.strokeStyle = '#18181b';
+        ctx.lineWidth = 2.2;
+        ctx.fillRect(-234, -26, 264, 68); // cargo bed
+        ctx.strokeRect(-234, -26, 264, 68);
+        ctx.fillRect(30, -88, 128, 130); // tall cab
+        ctx.strokeRect(30, -88, 128, 130);
+        ctx.fillRect(158, -28, 76, 70); // hood & front fender
+        ctx.strokeRect(158, -28, 76, 70);
+
+        // Door seam, handle, front & rear bumpers, headlight
+        ctx.strokeStyle = '#1e293b';
+        ctx.lineWidth = 1.6;
+        ctx.strokeRect(42, -80, 98, 114);
+        ctx.fillStyle = '#0f172a';
+        ctx.fillRect(52, -18, 18, 6); // handle
+        ctx.fillRect(228, 22, 14, 20); // front steel bumper
+        ctx.fillRect(-242, 22, 12, 20); // rear bumper
+        ctx.fillStyle = '#fef08a';
+        ctx.fillRect(228, -18, 6, 16); // headlight
+
+        // Windshield & cab window
+        ctx.fillStyle = 'rgba(125, 211, 252, 0.48)';
+        ctx.fillRect(110, -76, 44, 42);
+        ctx.fillRect(48, -76, 48, 40);
+
+        // 2 heavy off-road wheels with wheel arches
+        for (const wx of [-144, 144]) {
+          ctx.fillStyle = '#0f172a';
+          ctx.beginPath(); ctx.arc(wx, 50, 42, 0, Math.PI * 2); ctx.fill();
+          ctx.strokeStyle = '#475569';
+          ctx.lineWidth = 2.6;
+          ctx.beginPath(); ctx.arc(wx, 50, 22, 0, Math.PI * 2); ctx.stroke();
+          ctx.fillStyle = '#64748b';
+          ctx.beginPath(); ctx.arc(wx, 50, 7, 0, Math.PI * 2); ctx.fill();
+        }
+        // MOG PVO Turret in cargo bed!
+        if (prop.vehicleType === 'mog') {
+          const aim = prop.turretAngle ?? -0.5;
+          ctx.fillStyle = '#1e293b';
+          ctx.fillRect(-118, -68, 16, 44); // heavy tripod mount
+          ctx.save();
+          ctx.translate(-110, -70);
+          ctx.rotate(aim);
+          ctx.fillStyle = '#0f172a';
+          ctx.fillRect(-18, -7, 32, 14); // heavy machine gun receiver
+          ctx.fillStyle = '#334155';
+          ctx.fillRect(14, -3.5, 58, 7); // long barrel + flash hider
+          ctx.fillStyle = '#475569';
+          ctx.fillRect(-10, 7, 20, 15); // ammo box
+          ctx.restore();
+        }
+      }
+      if (prop.vehicleType === 'zu23') {
+        // Twin 23mm ZU-23-2 AA autocannon
+        ctx.fillStyle = '#334155';
+        ctx.fillRect(-75, 28, 150, 12); // towed carriage
+        ctx.fillStyle = '#111827';
+        ctx.beginPath(); ctx.arc(-32, 34, 22, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = '#64748b'; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.arc(-32, 34, 10, 0, Math.PI * 2); ctx.stroke();
+        // Shield & rotating twin 23mm barrels
+        ctx.fillStyle = '#3f4a3c';
+        ctx.fillRect(-12, -16, 26, 44);
+        const aim = prop.turretAngle ?? -0.55;
+        ctx.save();
+        ctx.translate(0, -14);
+        ctx.rotate(aim);
+        ctx.fillStyle = '#1e293b';
+        ctx.fillRect(-20, -10, 36, 18); // breech + ammo drums
+        ctx.fillStyle = '#334155';
+        ctx.fillRect(16, -7, 74, 4.5); // upper 23mm barrel
+        ctx.fillRect(16, 1, 74, 4.5); // lower 23mm barrel
+        ctx.fillStyle = '#0f172a';
+        ctx.fillRect(88, -8, 10, 6);
+        ctx.fillRect(88, 0, 10, 6);
+        ctx.restore();
+      }
+      if (prop.occupantIds && prop.occupantIds.length > 0) {
+        ctx.font = '700 11px monospace';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#38bdf8';
+        ctx.fillText(`ЭКИПАЖ: ${prop.occupantIds.length}`, 0, -prop.h * 0.5 - 20);
+      }
+      if (dmgPct < 0.98) {
+        ctx.fillStyle = 'rgba(0,0,0,0.6)';
+        ctx.fillRect(-35, -prop.h * 0.5 - 12, 70, 4);
+        ctx.fillStyle = dmgPct > 0.5 ? '#22c55e' : dmgPct > 0.25 ? '#f59e0b' : '#ef4444';
+        ctx.fillRect(-35, -prop.h * 0.5 - 12, 70 * Math.max(0, dmgPct), 4);
+      }
+    } else if (prop.material === 'artillery') {
+      // 82mm Mortar position
+      ctx.fillStyle = '#1e293b';
+      ctx.fillRect(-32, prop.h * 0.5 - 10, 64, 10); // baseplate
+      const aim = prop.turretAngle ?? -1.15;
+      ctx.strokeStyle = '#64748b';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(14, prop.h * 0.5 - 8);
+      ctx.lineTo(2, -10);
+      ctx.stroke(); // bipod
+      ctx.save();
+      ctx.translate(-12, prop.h * 0.5 - 10);
+      ctx.rotate(aim);
+      ctx.fillStyle = '#334155';
+      ctx.fillRect(0, -5, 58, 10); // mortar tube
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(54, -6, 6, 12);
+      ctx.restore();
     } else {
-      ctx.fillStyle = prop.color;
+      ctx.fillStyle = prop.material === 'concrete' && prop.name.includes('Кирпич')
+        ? textures.brick
+        : prop.material === 'concrete'
+        ? textures.concrete
+        : prop.material === 'wood'
+        ? textures.wood
+        : prop.color;
       ctx.fillRect(-prop.w * 0.5, -prop.h * 0.5, prop.w, prop.h);
       // Top bevel highlight & bottom shadow for depth
       if (prop.material !== 'glass') {
@@ -401,12 +705,21 @@ export function renderWorld(ctx, world) {
       ctx.lineTo(prop.w * 0.12, -prop.h * 0.22);
       ctx.stroke();
     }
+    if (prop.bulletHoles) {
+      ctx.fillStyle = 'rgba(10, 12, 16, 0.78)';
+      for (const h of prop.bulletHoles) {
+        ctx.beginPath();
+        ctx.arc(h.x, h.y, h.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
     ctx.restore();
   }
 
   // Structural debris chunks
   if (world.debris) {
     for (const db of world.debris) {
+      if (db.x < viewLeft || db.x > viewRight || db.y < viewTop || db.y > viewBottom) continue;
       const alpha = Math.min(1, db.life / 1.5);
       ctx.save();
       ctx.globalAlpha = alpha;
@@ -418,11 +731,11 @@ export function renderWorld(ctx, world) {
     }
   }
 
-  // Dust & smoke clouds
+  // Dust & dark explosion smoke clouds
   if (world.dust) {
     for (const du of world.dust) {
-      const alpha = Math.max(0, (du.life / du.maxLife) * 0.32);
-      ctx.fillStyle = `rgba(148, 163, 184, ${alpha})`;
+      const alpha = Math.max(0, (du.life / du.maxLife) * (du.dark ? 0.52 : 0.34));
+      ctx.fillStyle = du.dark ? `rgba(24, 24, 27, ${alpha})` : `rgba(148, 163, 184, ${alpha})`;
       ctx.beginPath();
       ctx.arc(du.x, du.y, du.r, 0, Math.PI * 2);
       ctx.fill();
@@ -448,6 +761,11 @@ export function renderWorld(ctx, world) {
 
   // People
   for (const person of world.people) {
+    if (person.inVehicleId != null) continue;
+    const ch = person.pts.chest;
+    if (ch && (ch.x + 150 < viewLeft || ch.x - 150 > viewRight || ch.y + 180 < viewTop || ch.y - 180 > viewBottom)) {
+      continue;
+    }
     renderPerson(ctx, person, world);
     if (person.burningTimer > 0) {
       const c = person.pts.chest;
@@ -506,19 +824,77 @@ export function renderWorld(ctx, world) {
     ctx.restore();
   }
 
-  // Explosion flashes
+  // Multi-stage Explosion Fireballs, Core Flash & Shockwave Rings
   for (const ex of world.flashes) {
+    const t = 1 - Math.max(0, ex.life / ex.maxLife); // 0 -> 1
     const alpha = Math.max(0, ex.life / ex.maxLife);
-    ctx.fillStyle = `rgba(251, 146, 60, ${alpha * 0.55})`;
+
+    // 1. Expanding Mach shockwave ring
+    const ringR = ex.r * (0.35 + t * 1.15);
+    ctx.strokeStyle = `rgba(226, 232, 240, ${alpha * 0.55})`;
+    ctx.lineWidth = Math.max(1.5, (1 - t) * 5);
     ctx.beginPath();
-    ctx.arc(ex.x, ex.y, ex.r * (1.2 - alpha * 0.4), 0, Math.PI * 2);
+    ctx.arc(ex.x, ex.y, ringR, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // 2. Outer dark-orange fireball
+    const fireR = ex.r * (0.3 + Math.sin(t * Math.PI * 0.7) * 0.72);
+    const grad = ctx.createRadialGradient(ex.x, ex.y, fireR * 0.1, ex.x, ex.y, fireR);
+    grad.addColorStop(0, `rgba(254, 249, 195, ${alpha})`);
+    grad.addColorStop(0.35, `rgba(249, 115, 22, ${alpha * 0.92})`);
+    grad.addColorStop(0.75, `rgba(185, 28, 28, ${alpha * 0.65})`);
+    grad.addColorStop(1, 'rgba(24, 24, 27, 0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(ex.x, ex.y, fireR, 0, Math.PI * 2);
     ctx.fill();
+
+    // 3. Blinding white-hot detonation core in first 30% of flash
+    if (t < 0.32) {
+      const coreAlpha = (1 - t / 0.32) * 0.95;
+      ctx.fillStyle = `rgba(255, 255, 255, ${coreAlpha})`;
+      ctx.beginPath();
+      ctx.arc(ex.x, ex.y, ex.r * 0.28 * (1 - t), 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  // Active Anti-Drone Gun EW Beam
+  if (world.ewBeam && world.ewBeam.active) {
+    ctx.save();
+    ctx.translate(world.ewBeam.x, world.ewBeam.y);
+    ctx.rotate(world.ewBeam.angle);
+    ctx.fillStyle = 'rgba(56, 189, 248, 0.14)';
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.45)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(22, 0);
+    ctx.lineTo(480, -110);
+    ctx.lineTo(480, 110);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
   }
 
   // Physical weapons on map (world.guns)
   renderPhysicalGuns(ctx, world);
 
   ctx.restore();
+
+  if (world.paused) {
+    ctx.save();
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.75)';
+    ctx.fillRect(14, 52, 112, 26);
+    ctx.strokeStyle = '#f59e0b';
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(14, 52, 112, 26);
+    ctx.font = '700 12px monospace';
+    ctx.fillStyle = '#fbbf24';
+    ctx.textAlign = 'center';
+    ctx.fillText('ПАУЗА [P]', 70, 69);
+    ctx.restore();
+  }
 }
 
 function renderPhysicalGuns(ctx, world) {
@@ -672,14 +1048,31 @@ function drawWeaponShape(ctx, wId, hasSup, hasOptic, boltOffset = 0, muzzleFlash
     ctx.arc(0, -11, 3, 0, Math.PI * 2);
     ctx.fill();
     barrelTip = 8;
-  } else if (wId === 'rpg') {
+  } else if (wId === 'javelin') {
     ctx.fillStyle = '#365314';
+    ctx.fillRect(-28, -5, 56, 10); // launch tube
+    ctx.fillStyle = '#1e293b';
+    ctx.fillRect(-28, -6.5, 7, 13);
+    ctx.fillRect(22, -6.5, 6, 13);
+    ctx.fillStyle = '#cbd5e1'; // CLU optic unit
+    ctx.fillRect(-6, -11, 14, 6);
+    ctx.fillStyle = '#38bdf8';
+    ctx.fillRect(4, -10, 4, 4);
+    barrelTip = 29;
+  } else if (wId === 'mortar_strike') {
+    ctx.fillStyle = '#4d7c0f';
+    ctx.beginPath(); ctx.ellipse(0, 0, 9, 4.5, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#94a3b8';
+    ctx.fillRect(-10, -4, 4, 8);
+    barrelTip = 10;
+  } else if (wId === 'rpg' || wId === 'rpg_thermobaric') {
+    ctx.fillStyle = wId === 'rpg_thermobaric' ? '#7f1d1d' : '#365314';
     ctx.fillRect(-28, -2.8, 52, 5.6);
     ctx.fillStyle = '#78350f'; // heat shield
     ctx.fillRect(-10, -3.4, 18, 6.8);
     ctx.fillStyle = '#18181b';
     ctx.fillRect(0, 3, 4, 7); // grip
-    ctx.fillStyle = '#3f6212'; // PG-7 warhead
+    ctx.fillStyle = wId === 'rpg_thermobaric' ? '#b91c1c' : '#3f6212'; // warhead
     ctx.beginPath();
     ctx.moveTo(24, -2.5);
     ctx.lineTo(31, -5.5);
@@ -689,6 +1082,15 @@ function drawWeaponShape(ctx, wId, hasSup, hasOptic, boltOffset = 0, muzzleFlash
     ctx.closePath();
     ctx.fill();
     barrelTip = 41;
+  } else if (wId === 'antidrone_gun') {
+    ctx.fillStyle = '#1e293b';
+    ctx.fillRect(-26, -3.5, 28, 7);
+    ctx.fillRect(-6, 3.5, 4, 9); // grip
+    ctx.fillStyle = '#0ea5e9';
+    ctx.fillRect(2, -4.5, 24, 9); // directional EW emitter
+    ctx.fillStyle = '#38bdf8';
+    ctx.fillRect(26, -2.5, 6, 5);
+    barrelTip = 32;
   } else if (wId === 'ak74' || wId === 'saiga12') {
     // Detailed AK-74M / Saiga-12K silhouette
     ctx.fillStyle = '#18181b';

@@ -1,5 +1,5 @@
-import { WEAPONS, MODS, ARMOR_ITEMS, MED_ITEMS, DOCS_SECTIONS } from './data.js';
-import { PROP_TEMPLATES, MAP_PRESETS, createProp, stepProp, resolvePropCollisions, getPropHalfExtents } from './props.js';
+import { WEAPONS, MODS, ARMOR_ITEMS, GEAR_PRESETS, MED_ITEMS, DOCS_SECTIONS } from './data.js';
+import { PROP_TEMPLATES, MAP_PRESETS, initMatterWorld, createProp, weldBuildingProps, breakWeldsInRadius, removePropBody, applyExplosionForceToProp, dragPropTo, wakePropBody, driveVehicle, stepPropsPhysics, getPropHalfExtents } from './props.js';
 import { createPerson, stepRagdoll, pointToSegmentDist } from './physics.js';
 import { stepPhysiology, applyMedicine, stepSelfAidAI, stepCombatAI } from './physiology.js';
 import { applyBallisticImpact, applyMeleeHit, findHitSegment } from './ballistics.js';
@@ -21,8 +21,11 @@ const world = {
   mapPresetId: 'range',
   xrayMode: false,
   slowMo: false,
+  paused: false,
   aiCombat: true,
   aiSelfAid: true,
+  scorchMarks: [],
+  ewBeam: { active: false, x: 0, y: 0, angle: 0 },
   mode: 'shoot', // 'shoot' | 'grab' | 'inspect' | 'med'
   activeWeaponId: 'ak74',
   activeMedId: 'tourniquet',
@@ -31,6 +34,7 @@ const world = {
   droneTargetFaction: 'any', // 'any' | 'red' | 'blue'
   npcWeaponBlue: 'ak74',
   npcWeaponRed: 'ak74',
+  npcGearPreset: 'default',
   drones: [],
   guns: [],
   heldGunId: null,
@@ -57,6 +61,7 @@ const world = {
   prevMouseWorld: { x: 450, y: 300 },
   mouseVel: { vx: 0, vy: 0 },
   camera: { x: 0, y: 0, zoom: 1 },
+  cameraShake: 0,
   aimOrigin: { x: 70, y: 360 },
   spawnSelection: { kind: 'person', faction: 'neutral', label: 'Манекен' },
   dragProp: null,
@@ -67,6 +72,7 @@ const world = {
   audio: new SoundEngine(),
   logs: [],
   spawnMag(x, y) {
+    if (this.mags.length >= 40) this.mags.shift();
     this.mags.push({
       x, y,
       vx: (Math.random() - 0.5) * 60,
@@ -107,6 +113,7 @@ const world = {
   },
   spawnSparks(x, y, count = 6) {
     for (let i = 0; i < count; i++) {
+      if (this.sparks.length >= 160) this.sparks.shift();
       const ang = Math.random() * Math.PI * 2;
       const spd = 80 + Math.random() * 180;
       this.sparks.push({
@@ -121,6 +128,7 @@ const world = {
   },
   spawnGibs(x, y, count = 10) {
     for (let i = 0; i < count; i++) {
+      if (this.sparks.length >= 160) this.sparks.shift();
       const ang = Math.random() * Math.PI * 2;
       const spd = 120 + Math.random() * 240;
       this.sparks.push({
@@ -135,6 +143,7 @@ const world = {
   },
   spawnDust(x, y, count = 8) {
     for (let i = 0; i < count; i++) {
+      if (this.dust.length >= 90) this.dust.shift();
       const life = 1.1 + Math.random() * 1.1;
       this.dust.push({
         x: x + (Math.random() - 0.5) * 40,
@@ -150,6 +159,7 @@ const world = {
   spawnDebris(prp) {
     const count = prp.material === 'glass' ? 14 : Math.min(18, Math.max(8, Math.round((prp.w + prp.h) / 14)));
     for (let i = 0; i < count; i++) {
+      if (this.debris.length >= 140) this.debris.shift();
       const ang = -Math.PI + Math.random() * Math.PI;
       const spd = 80 + Math.random() * 240;
       this.debris.push({
@@ -196,6 +206,7 @@ const world = {
         hg.muzzleFlash = hasSup ? 0.02 : 0.055;
       }
       if (w.id !== 'revolver357') {
+        if (this.casings.length >= 80) this.casings.shift();
         this.casings.push({
           x, y,
           vx: -Math.cos(angle) * (60 + Math.random() * 50) + (Math.random() - 0.5) * 40,
@@ -279,10 +290,12 @@ function loadMapPreset(presetId) {
   world.height = preset.height;
   world.floorY = preset.floorY;
   world.props = [];
+  initMatterWorld(world);
   for (const item of preset.build(world.floorY)) {
-    const p = createProp(item.tpl, item.x, item.y);
+    const p = createProp(item.tpl, item.x, item.y, world);
     if (p) world.props.push(p);
   }
+  weldBuildingProps(world);
   world.aimOrigin = { x: Math.round(world.width * 0.44), y: world.floorY - 125 };
   centerCameraOnArena();
   world.log(`Загружена карта: ${preset.name}`);
@@ -294,14 +307,19 @@ function spawnDummy(faction = 'neutral', x = null) {
   const wId = faction === 'blue' ? world.npcWeaponBlue : faction === 'red' ? world.npcWeaponRed : 'ak74';
   p.weaponId = wId;
   p.aiAmmo = WEAPONS.find((w) => w.id === wId)?.magSize || 30;
-  // Give default clothing to look clean, armor to factions
-  const hoodie = ARMOR_ITEMS.find((a) => a.id === 'hoodie');
-  p.equipment.clothing = { ...hoodie, durability: hoodie.maxDurability };
-  if (faction !== 'neutral') {
-    const vest = ARMOR_ITEMS.find((a) => a.id === (faction === 'blue' ? 'kevlar2' : 'steel4'));
-    const helm = ARMOR_ITEMS.find((a) => a.id === 'ssh68');
-    p.equipment.torso = { ...vest, durability: vest.maxDurability };
-    p.equipment.head = { ...helm, durability: helm.maxDurability };
+
+  const preset = GEAR_PRESETS.find((g) => g.id === world.npcGearPreset) || GEAR_PRESETS[0];
+  const equipSlot = (slot, armorId) => {
+    if (!armorId) return;
+    const item = ARMOR_ITEMS.find((a) => a.id === armorId);
+    if (item) p.equipment[slot] = { ...item, durability: item.maxDurability };
+  };
+  equipSlot('clothing', preset.clothing || 'hoodie');
+  if (faction !== 'neutral' || preset.armorNeutral) {
+    equipSlot('head', preset.head);
+    const torsoId = preset.torso ?? (faction === 'blue' ? preset.torsoBlue : preset.torsoRed);
+    equipSlot('torso', torsoId);
+    equipSlot('limbs', preset.limbs);
   }
   world.people.push(p);
   world.selectedPersonId = p.id;
@@ -310,11 +328,35 @@ function spawnDummy(faction = 'neutral', x = null) {
   return p;
 }
 
-function explodeAt(x, y, radius = 145, shrapnelCount = 26) {
-  world.audio.explosion();
-  world.flashes.push({ x, y, r: radius, life: 0.25, maxLife: 0.25 });
-  world.spawnSparks(x, y, 18);
-  world.spawnDust(x, y, 10);
+function explodeAt(x, y, radius = 145, shrapnelCount = 26, thermobaric = false) {
+  const power = thermobaric ? 1.55 : Math.max(0.55, radius / 155);
+  world.audio.explosion(power);
+  world.cameraShake = Math.min(26, (world.cameraShake || 0) + radius * (thermobaric ? 0.1 : 0.065));
+  const flashLife = thermobaric ? 0.55 : 0.42;
+  world.flashes.push({ x, y, r: radius, life: flashLife, maxLife: flashLife, thermobaric });
+  world.spawnSparks(x, y, Math.round(28 * power));
+  world.spawnDust(x, y, Math.round(14 * power));
+  // Dark smoke & ember plume rising from detonation
+  for (let s = 0; s < Math.round(10 * power); s++) {
+    if (world.dust.length >= 90) world.dust.shift();
+    const life = 1.4 + Math.random() * 1.3;
+    world.dust.push({
+      x: x + (Math.random() - 0.5) * radius * 0.45,
+      y: y + (Math.random() - 0.5) * radius * 0.25,
+      vx: (Math.random() - 0.5) * 90,
+      vy: -45 - Math.random() * 85,
+      r: 18 + Math.random() * 26,
+      dark: true,
+      life,
+      maxLife: life,
+    });
+  }
+  if (y > world.floorY - 110 && world.scorchMarks.length < 45) {
+    world.scorchMarks.push({ x, rx: Math.min(85, radius * 0.36) });
+  }
+  if (thermobaric) {
+    world.spawnFire(x, 6);
+  }
 
   // Blast wave impulse on people
   for (const person of world.people) {
@@ -324,42 +366,59 @@ function explodeAt(x, y, radius = 145, shrapnelCount = 26) {
       const dy = pt.y - y;
       const d = Math.hypot(dx, dy) || 1;
       if (d < radius) {
-        const force = (1 - d / radius) * 22;
+        const force = (1 - d / radius) * (thermobaric ? 44 : 30);
         pt.ox -= (dx / d) * force;
-        pt.oy -= (dy / d) * force - 3;
+        pt.oy -= (dy / d) * force - 4;
+      }
+    }
+    if (thermobaric) {
+      const cd = Math.hypot(person.pts.chest.x - x, person.pts.chest.y - y);
+      if (cd < radius) {
+        const k = 1 - cd / radius;
+        person.pain += 55 * k;
+        person.suppression = 1;
+        if (k > 0.3) person.burningTimer = Math.max(person.burningTimer || 0, 5.5);
+        if (k > 0.28 && !person.ribFracture) person.ribFracture = true;
+        if (k > 0.35 && !person.pneumothorax) {
+          person.pneumothorax = true;
+          person.pneumoSeverity = 0.3;
+          world.log(`#${person.id}: термобарическая баротравма — ПНЕВМОТОРАКС!`);
+        }
+        if (k > 0.45 && person.consciousness === 'awake') person.consciousness = 'unconscious';
       }
     }
   }
 
   // Blast wave impulse & damage on props
+  breakWeldsInRadius(world, x, y, radius * 1.15);
   for (const prp of world.props) {
     const dx = prp.x - x;
     const dy = prp.y - y;
     const d = Math.hypot(dx, dy) || 1;
     if (d < radius) {
       const k = 1 - d / radius;
-      prp.vx += (dx / d) * k * 460;
-      prp.vy -= k * 270;
-      prp.vrot = (prp.vrot || 0) + Math.sign(dx || 1) * k * 5.2;
-      prp.hp -= k * (radius >= 200 ? 640 : 420);
+      applyExplosionForceToProp(prp, x, y, radius, k);
+      prp.hp -= k * (radius >= 200 ? 820 : 540);
     }
   }
 
-  // Radial shrapnel
-  for (let i = 0; i < shrapnelCount; i++) {
-    const a = (i / shrapnelCount) * Math.PI * 2 + (Math.random() - 0.5) * 0.15;
-    const spd = 750 + Math.random() * 450;
+  // Radial shrapnel (more fragments + ~25% heavy high-energy chunks)
+  const totalShrapnel = Math.round(shrapnelCount * 1.4);
+  for (let i = 0; i < totalShrapnel; i++) {
+    const a = (i / totalShrapnel) * Math.PI * 2 + (Math.random() - 0.5) * 0.16;
+    const isHeavy = Math.random() < 0.25;
+    const spd = (isHeavy ? 950 : 760) + Math.random() * 520;
     world.projectiles.push({
       x, y: y - 4,
       vx: Math.cos(a) * spd,
       vy: Math.sin(a) * spd,
-      penetration: 2.1,
-      energy: 110,
-      dismember: 0.25,
-      label: 'Осколок',
+      penetration: isHeavy ? 3.5 : 2.2,
+      energy: isHeavy ? 230 + Math.random() * 110 : 120,
+      dismember: isHeavy ? 0.65 : 0.28,
+      label: isHeavy ? 'Крупный осколок' : 'Осколок',
       shooterId: null,
       isShrapnel: true,
-      life: 0.45,
+      life: isHeavy ? 0.62 : 0.48,
     });
   }
 }
@@ -406,7 +465,7 @@ function renderWeaponsUI() {
       if (w?.kind === 'drone') {
         world.spawnSelection = { kind: 'drone', droneType: w.droneType, label: w.name };
         world.log(`Выбран БПЛА для спавна [E]: ${w.name}`);
-      } else if (w?.kind === 'firearm' || w?.kind === 'launcher') {
+      } else if (w?.kind === 'firearm' || w?.kind === 'launcher' || w?.kind === 'ew_gun') {
         world.spawnSelection = { kind: 'gun', weaponId: w.id, label: w.name };
         world.log(`Выбрано оружие для спавна [E]: ${w.name} (взять — [F])`);
       }
@@ -705,6 +764,10 @@ document.getElementById('btn-slowmo').onclick = (e) => {
   world.slowMo = !world.slowMo;
   e.target.classList.toggle('active', world.slowMo);
 };
+document.getElementById('btn-pause').onclick = (e) => {
+  world.paused = !world.paused;
+  e.target.classList.toggle('active', world.paused);
+};
 document.getElementById('btn-ai-combat').onclick = (e) => {
   world.aiCombat = !world.aiCombat;
   e.target.classList.toggle('active', world.aiCombat);
@@ -742,7 +805,7 @@ function spawnSelectedAtCursor() {
     : world.floorY - 60;
 
   if (world.spawnSelection.kind === 'prop') {
-    const p = createProp(world.spawnSelection.templateId, sx, sy);
+    const p = createProp(world.spawnSelection.templateId, sx, sy, world);
     if (p) {
       world.props.push(p);
       world.log(`[E] Спавн: ${p.name}`);
@@ -800,6 +863,43 @@ function toggleHoldGunAtCursor() {
   updateHud();
 }
 
+function toggleVehicleSeatAtCursor() {
+  const { x, y } = world.mouseWorld;
+  const isSeatVehicle = (p) => p.material === 'vehicle' && p.vehicleType !== 'zu23';
+
+  // 1. Check if cursor is on a person standing near a vehicle -> board!
+  const found = findPersonAt(x, y);
+  if (found && found.person.inVehicleId == null) {
+    const p = found.person;
+    const veh = world.props.find((pr) => isSeatVehicle(pr) && Math.abs(pr.x - p.pts.chest.x) < pr.w * 0.5 + 110);
+    if (veh) {
+      p.inVehicleId = veh.id;
+      if (!veh.occupantIds) veh.occupantIds = [];
+      veh.occupantIds.push(p.id);
+      world.log(`[G] Боец #${p.id} сел в ${veh.name}.`);
+      return;
+    }
+  }
+
+  // 2. Check if cursor is on a vehicle with occupants -> disembark last occupant
+  const vehHit = world.props.find((pr) => isSeatVehicle(pr) && Math.abs(x - pr.x) <= pr.w * 0.55 && Math.abs(y - pr.y) <= pr.h * 0.55);
+  if (vehHit && vehHit.occupantIds?.length > 0) {
+    const pid = vehHit.occupantIds.pop();
+    const p = world.people.find((item) => item.id === pid);
+    if (p) {
+      p.inVehicleId = null;
+      const exitX = vehHit.x - vehHit.w * 0.5 - 30;
+      const dy = (world.floorY - 4) - p.pts.footL.y;
+      const dx = exitX - p.pts.chest.x;
+      for (const pt of Object.values(p.pts)) {
+        pt.x += dx; pt.ox = pt.x;
+        pt.y += dy; pt.oy = pt.y;
+      }
+      world.log(`[G] Боец #${p.id} вышел из ${vehHit.name}.`);
+    }
+  }
+}
+
 function deleteAtCursor() {
   const { x, y } = world.mouseWorld;
   for (let i = world.drones.length - 1; i >= 0; i--) {
@@ -839,6 +939,7 @@ function deleteAtCursor() {
     const prp = world.props[i];
     if (Math.abs(x - prp.x) <= prp.w * 0.55 && Math.abs(y - prp.y) <= prp.h * 0.55) {
       if (world.dragProp === prp) world.dragProp = null;
+      removePropBody(prp, world);
       world.props.splice(i, 1);
       world.log(`[Q] Удалён объект: ${prp.name}`);
       return;
@@ -874,6 +975,12 @@ function populateSelectors() {
     redSel.innerHTML = optsHtml;
     redSel.value = world.npcWeaponRed;
     redSel.onchange = () => { world.npcWeaponRed = redSel.value; };
+  }
+  const gearSel = document.getElementById('npc-gear-preset');
+  if (gearSel) {
+    gearSel.innerHTML = GEAR_PRESETS.map((g) => `<option value="${g.id}">${g.name}</option>`).join('');
+    gearSel.value = world.npcGearPreset;
+    gearSel.onchange = () => { world.npcGearPreset = gearSel.value; };
   }
   if (subSel) {
     subSel.innerHTML = optsHtml;
@@ -915,6 +1022,7 @@ document.getElementById('btn-clear').onclick = () => {
   world.mines = [];
   world.bloodParticles = [];
   world.puddles = [];
+  world.scorchMarks = [];
   world.sparks = [];
   world.debris = [];
   world.dust = [];
@@ -934,6 +1042,193 @@ document.getElementById('btn-clear').onclick = () => {
   spawnPhysicalGun('ak74', Math.floor(world.width * 0.44), world.floorY - 24);
 };
 
+const SCENE_STORAGE_KEY = 'bio_ballistics_scene_v1';
+
+function serializeScene() {
+  return {
+    version: 1,
+    mapPresetId: world.mapPresetId,
+    width: world.width,
+    height: world.height,
+    floorY: world.floorY,
+    camera: { ...world.camera },
+    props: world.props.map((prp) => ({
+      tpl: prp.templateId || prp.id,
+      x: Math.round(prp.x * 10) / 10,
+      y: Math.round(prp.y * 10) / 10,
+      angle: Math.round((prp.angle || 0) * 1000) / 1000,
+      hp: Math.round(prp.hp * 10) / 10,
+    })),
+    people: world.people.map((p) => ({
+      faction: p.faction,
+      x: Math.round(p.pts.chest.x),
+      weaponId: p.weaponId,
+      bloodVolume: p.bloodVolume,
+      alive: p.alive,
+      equipment: p.equipment,
+    })),
+    guns: world.guns.map((g) => ({
+      weaponId: g.weaponId,
+      x: Math.round(g.x),
+      y: Math.round(g.y),
+      angle: g.angle || 0,
+    })),
+    drones: world.drones.map((d) => ({
+      kind: d.kind,
+      faction: d.faction,
+      x: Math.round(d.x),
+      y: Math.round(d.y),
+      hp: d.hp,
+    })),
+  };
+}
+
+function restoreScene(data) {
+  if (!data || !Array.isArray(data.props)) {
+    world.log('Ошибка: некорректный файл сцены.');
+    return false;
+  }
+  const preset = MAP_PRESETS.find((m) => m.id === data.mapPresetId) || MAP_PRESETS[0];
+  world.mapPresetId = preset.id;
+  world.width = data.width || preset.width;
+  world.height = data.height || preset.height;
+  world.floorY = data.floorY || preset.floorY;
+  const mapSel = document.getElementById('map-preset');
+  if (mapSel) mapSel.value = world.mapPresetId;
+
+  world.people = [];
+  world.projectiles = [];
+  world.grenades = [];
+  world.drones = [];
+  world.guns = [];
+  world.heldGunId = null;
+  world.dragGun = null;
+  world.mines = [];
+  world.bloodParticles = [];
+  world.puddles = [];
+  world.scorchMarks = [];
+  world.sparks = [];
+  world.debris = [];
+  world.dust = [];
+  world.casings = [];
+  world.mags = [];
+  world.props = [];
+  world.fires = [];
+  world.flashes = [];
+  initMatterWorld(world);
+
+  for (const item of data.props) {
+    const p = createProp(item.tpl, item.x, item.y, world);
+    if (p) {
+      if (typeof item.hp === 'number') p.hp = item.hp;
+      if (item.angle && p.body) {
+        dragPropTo(p, p.x, p.y, world);
+        p.angle = item.angle;
+      }
+      world.props.push(p);
+    }
+  }
+  weldBuildingProps(world);
+
+  if (Array.isArray(data.people)) {
+    for (const sp of data.people) {
+      const p = createPerson(sp.x, world.floorY, sp.faction || 'neutral');
+      if (sp.weaponId) p.weaponId = sp.weaponId;
+      if (typeof sp.bloodVolume === 'number') p.bloodVolume = sp.bloodVolume;
+      if (typeof sp.alive === 'boolean') p.alive = sp.alive;
+      if (sp.equipment) p.equipment = sp.equipment;
+      world.people.push(p);
+    }
+  }
+  if (Array.isArray(data.guns)) {
+    for (const sg of data.guns) {
+      const g = spawnPhysicalGun(sg.weaponId, sg.x, sg.y);
+      if (g && sg.angle) g.angle = sg.angle;
+    }
+  }
+  if (Array.isArray(data.drones)) {
+    for (const sd of data.drones) {
+      const d = createDrone(sd.kind, sd.x, sd.y, sd.faction || 'red');
+      if (d) {
+        if (typeof sd.hp === 'number') d.hp = sd.hp;
+        world.drones.push(d);
+      }
+    }
+  }
+  if (data.camera && typeof data.camera.x === 'number') {
+    world.camera.x = data.camera.x;
+    world.camera.y = data.camera.y;
+    world.camera.zoom = data.camera.zoom || 1;
+  } else {
+    centerCameraOnArena();
+  }
+  updateHud();
+  refreshArmorUI();
+  world.log(`Сцена загружена (${world.props.length} объектов, ${world.people.length} NPC).`);
+  return true;
+}
+
+const btnSaveScene = document.getElementById('btn-save-scene');
+if (btnSaveScene) {
+  btnSaveScene.onclick = (e) => {
+    const data = serializeScene();
+    const json = JSON.stringify(data);
+    try {
+      localStorage.setItem(SCENE_STORAGE_KEY, json);
+    } catch { /* ignore quota */ }
+    if (e.shiftKey) {
+      const blob = new Blob([json], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `bio-ballistics-${world.mapPresetId}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      world.log('Сцена сохранена в браузер и скачана в .json.');
+    } else {
+      world.log('Сцена сохранена (Shift+клик — скачать .json файл).');
+    }
+  };
+}
+
+const sceneFileInput = document.getElementById('scene-file-input');
+if (sceneFileInput) {
+  sceneFileInput.onchange = () => {
+    const file = sceneFileInput.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        restoreScene(JSON.parse(String(reader.result || '')));
+      } catch {
+        world.log('Ошибка чтения .json файла сцены.');
+      }
+    };
+    reader.readAsText(file);
+    sceneFileInput.value = '';
+  };
+}
+
+const btnLoadScene = document.getElementById('btn-load-scene');
+if (btnLoadScene) {
+  btnLoadScene.onclick = (e) => {
+    if (e.shiftKey && sceneFileInput) {
+      sceneFileInput.click();
+      return;
+    }
+    const raw = localStorage.getItem(SCENE_STORAGE_KEY);
+    if (!raw) {
+      world.log('Нет сохранённой сцены в браузере (Shift+клик — выбрать .json).');
+      return;
+    }
+    try {
+      restoreScene(JSON.parse(raw));
+    } catch {
+      world.log('Ошибка загрузки сохранённой сцены.');
+    }
+  };
+}
+
 window.addEventListener('keydown', (e) => {
   world.keys.add(e.key.toLowerCase());
   if (e.target && (e.target.tagName === 'SELECT' || e.target.tagName === 'INPUT')) return;
@@ -944,6 +1239,7 @@ window.addEventListener('keydown', (e) => {
   if (e.key === '4') setMode('med');
   if (e.code === 'KeyX') document.getElementById('btn-xray').click();
   if (e.code === 'KeyT') document.getElementById('btn-slowmo').click();
+  if (e.code === 'KeyP') document.getElementById('btn-pause').click();
   if (e.code === 'KeyR') document.getElementById('btn-clear').click();
   if (e.code === 'KeyH') document.getElementById('docs-modal').classList.toggle('hidden');
   if (e.code === 'KeyE') {
@@ -953,6 +1249,10 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'KeyF') {
     e.preventDefault();
     toggleHoldGunAtCursor();
+  }
+  if (e.code === 'KeyG') {
+    e.preventDefault();
+    toggleVehicleSeatAtCursor();
   }
   if (e.code === 'KeyQ') {
     e.preventDefault();
@@ -1038,12 +1338,26 @@ function triggerPrimaryAction() {
     } else if (w.kind === 'launcher') {
       world.audio.shot('rpg', false);
       heldGun.recoil = 14;
-      world.grenades.push({
-        x: ox, y: oy,
-        vx: Math.cos(angle) * 780, vy: Math.sin(angle) * 780,
-        fuse: 3.0, isRpg: true,
-      });
-      world.fireTimer = 0.9;
+      if (w.isJavelin) {
+        const upAng = Math.cos(angle) >= 0 ? -1.15 : -Math.PI + 1.15;
+        world.grenades.push({
+          x: ox, y: oy,
+          vx: Math.cos(upAng) * 520, vy: Math.sin(upAng) * 520,
+          fuse: 4.0, isRpg: true, isJavelin: true,
+          climbTimer: 0.42, targetX: x, targetY: y,
+        });
+        world.log('Пуск ПТУР «Джавелин» (атака сверху)!');
+      } else {
+        world.grenades.push({
+          x: ox, y: oy,
+          vx: Math.cos(angle) * 780, vy: Math.sin(angle) * 780,
+          fuse: 3.0, isRpg: true, isThermobaric: !!w.thermobaric,
+        });
+      }
+      world.fireTimer = w.isJavelin ? 1.2 : 0.9;
+    } else if (w.kind === 'ew_gun') {
+      world.ewBeam = { active: true, x: ox, y: oy, angle };
+      world.fireTimer = 0.08;
     }
     return;
   }
@@ -1083,6 +1397,20 @@ function triggerPrimaryAction() {
     world.mines.push({ x, y: world.floorY, armed: true });
     world.log('Установлена мина-растяжка на пол.');
     world.fireTimer = 0.45;
+  } else if (w.kind === 'mortar') {
+    const startX = Math.max(40, Math.min(world.width - 40, x - 340));
+    const startY = world.floorY - 40;
+    const vy = -790;
+    const tFlight = (Math.abs(vy) + Math.sqrt(vy * vy + 2 * 650 * Math.max(10, startY - y))) / 650;
+    const vx = (x - startX) / Math.max(0.4, tFlight);
+    world.audio.shot('rpg', false);
+    world.grenades.push({
+      x: startX, y: startY,
+      vx, vy,
+      fuse: 5.0, isMortar: true, impactDetonate: true,
+    });
+    world.log('Миномётный залп 82-мм по координатам!');
+    world.fireTimer = 0.95;
   } else if (w.kind === 'drone') {
     const manualBomber = world.drones.find((d) => !d.dead && !d.falling && d.controlMode === 'manual' && d.payloadLeft > 0);
     if (manualBomber) {
@@ -1198,10 +1526,6 @@ canvas.addEventListener('mousedown', (e) => {
 });
 
 window.addEventListener('mouseup', () => {
-  if (world.dragProp) {
-    world.dragProp.vx = Math.max(-1100, Math.min(1100, world.mouseVel.vx));
-    world.dragProp.vy = Math.max(-1100, Math.min(1100, world.mouseVel.vy));
-  }
   if (world.dragGun && world.dragGun.id !== world.heldGunId) {
     world.dragGun.vx = Math.max(-900, Math.min(900, world.mouseVel.vx));
     world.dragGun.vy = Math.max(-900, Math.min(900, world.mouseVel.vy));
@@ -1351,7 +1675,16 @@ let uiSyncAcc = 0;
 function tick(now) {
   const rawDt = Math.min(0.033, (now - lastTime) / 1000);
   lastTime = now;
-  const dt = world.slowMo ? rawDt * 0.25 : rawDt;
+  const dt = world.paused ? 0 : (world.slowMo ? rawDt * 0.25 : rawDt);
+  world.ewBeam.active = false;
+  if (world.mouse.down && world.mode === 'shoot' && world.heldGunId !== null) {
+    const held = world.guns.find((g) => g.id === world.heldGunId);
+    if (held && held.weaponId === 'antidrone_gun') {
+      const ang = Math.atan2(world.mouseWorld.y - held.y, world.mouseWorld.x - held.x);
+      held.angle = ang;
+      world.ewBeam = { active: true, x: held.x, y: held.y, angle: ang };
+    }
+  }
 
   // Keyboard camera panning (A/D or Left/Right, W/S or Up/Down)
   const panSpeed = 620 * rawDt;
@@ -1361,6 +1694,7 @@ function tick(now) {
   if (world.keys.has('s') || world.keys.has('arrowdown') || world.keys.has('ы')) world.camera.y -= panSpeed;
 
   world.fireTimer = Math.max(0, world.fireTimer - rawDt);
+  world.cameraShake = Math.max(0, (world.cameraShake || 0) - rawDt * 42);
 
   // Step all physical guns (gravity, floor & prop collision, hold hover, bolt blowback)
   for (const gun of world.guns) {
@@ -1448,16 +1782,134 @@ function tick(now) {
   }
 
   if (world.dragProp) {
-    world.dragProp.vx = (world.mouseWorld.x - world.dragProp.x) * 12;
-    world.dragProp.vy = (world.mouseWorld.y - world.dragProp.y) * 12;
-    world.dragProp.vrot = Math.max(-5, Math.min(5, world.mouseVel.vx * 0.0035));
+    dragPropTo(world.dragProp, world.mouseWorld.x, world.mouseWorld.y);
   }
 
-  // Step props & prop-prop collisions
+  // Vehicle driving controls (J = left, L = right on vehicle nearest cursor or active)
+  if (dt > 0 && (world.keys.has('j') || world.keys.has('l') || world.keys.has('о') || world.keys.has('д'))) {
+    const driveDir = (world.keys.has('l') || world.keys.has('д')) ? 1 : -1;
+    let bestVeh = null;
+    let bestVd = Infinity;
+    for (const prp of world.props) {
+      if (prp.material === 'vehicle' && prp.vehicleType !== 'zu23') {
+        const d = Math.abs(prp.x - world.mouseWorld.x);
+        if (d < bestVd) { bestVd = d; bestVeh = prp; }
+      }
+    }
+    if (bestVeh) driveVehicle(bestVeh, driveDir * 5.2);
+  }
+
+  // Step Matter.js 2D rigid-body physics & destroy broken props
+  stepPropsPhysics(world, dt);
   for (let i = world.props.length - 1; i >= 0; i--) {
     const prp = world.props[i];
-    stepProp(prp, dt, world);
+    // MOG PVO pickup turret auto-engages drones in the sky
+    if (prp.vehicleType === 'mog' && prp.hp > 0 && dt > 0 && world.drones.length > 0) {
+      const tx = prp.x - 110 * Math.cos(prp.angle || 0);
+      const ty = prp.y - 70;
+      let targetDrone = null;
+      let bestD = 1450;
+      for (const dr of world.drones) {
+        if (dr.dead || dr.falling) continue;
+        const d = Math.hypot(dr.x - tx, dr.y - ty);
+        if (d < bestD) { bestD = d; targetDrone = dr; }
+      }
+      if (targetDrone) {
+        const aim = Math.atan2(targetDrone.y - ty, targetDrone.x - tx);
+        prp.turretAngle = aim;
+        prp._mogCd = (prp._mogCd || 0) - dt;
+        if (prp._mogCd <= 0) {
+          prp._mogCd = 0.11 + Math.random() * 0.05;
+          const spread = Math.min(0.14, Math.max(0.015, (bestD - 150) / 4800));
+          world.fireProjectileFrom(
+            tx + Math.cos(aim) * 58,
+            ty + Math.sin(aim) * 58,
+            aim + (Math.random() - 0.5) * spread,
+            'pkm',
+            null
+          );
+        }
+      }
+    }
+    // ZU-23-2 twin 23mm AA flak turret engages drones with airburst shells
+    if (prp.vehicleType === 'zu23' && prp.hp > 0 && dt > 0 && world.drones.length > 0) {
+      const tx = prp.x;
+      const ty = prp.y - 14;
+      let targetDrone = null;
+      let bestD = 1900;
+      for (const dr of world.drones) {
+        if (dr.dead || dr.falling) continue;
+        const d = Math.hypot(dr.x - tx, dr.y - ty);
+        if (d < bestD) { bestD = d; targetDrone = dr; }
+      }
+      if (targetDrone) {
+        const aim = Math.atan2(targetDrone.y - ty, targetDrone.x - tx);
+        prp.turretAngle = aim;
+        prp._zuCd = (prp._zuCd || 0) - dt;
+        if (prp._zuCd <= 0) {
+          prp._zuCd = 0.14;
+          world.audio.shot('pkm', false);
+          const a = aim + (Math.random() - 0.5) * 0.045;
+          const spd = 2400;
+          world.projectiles.push({
+            x: tx + Math.cos(a) * 86,
+            y: ty + Math.sin(a) * 86,
+            vx: Math.cos(a) * spd,
+            vy: Math.sin(a) * spd,
+            penetration: 3.4,
+            energy: 210,
+            dismember: 0.4,
+            label: '23мм ОФЗТ',
+            shooterId: null,
+            isFlak: true,
+            life: 1.4,
+          });
+        }
+      }
+    }
+
+    // Autonomous 82mm mortar fires high-arc shells over buildings at distant enemies
+    if (prp.material === 'artillery' && prp.hp > 0 && dt > 0 && world.aiCombat) {
+      prp._mortarCd = (prp._mortarCd || 1.5) - dt;
+      if (prp._mortarCd <= 0) {
+        let tgt = null;
+        let bestD = 2600;
+        for (const p of world.people) {
+          if (p.consciousness === 'dead' || p.cardiacArrest || p.inVehicleId != null) continue;
+          const d = Math.abs(p.pts.chest.x - prp.x);
+          if (d > 260 && d < bestD) { bestD = d; tgt = p; }
+        }
+        if (tgt) {
+          prp._mortarCd = 3.2;
+          const mx = prp.x;
+          const my = prp.y - 24;
+          const vy = -820;
+          const gAcc = 650;
+          const tx = tgt.pts.chest.x + (Math.random() - 0.5) * 70;
+          const ty = tgt.pts.chest.y;
+          const tFlight = (Math.abs(vy) + Math.sqrt(vy * vy + 2 * gAcc * Math.max(10, my - ty))) / gAcc;
+          const vx = (tx - mx) / Math.max(0.5, tFlight);
+          prp.turretAngle = Math.atan2(vy, vx);
+          world.audio.shot('rpg', false);
+          world.grenades.push({ x: mx, y: my, vx, vy, fuse: 5.0, isMortar: true, impactDetonate: true });
+          world.log(`Миномёт #${prp.id}: выстрел по #${tgt.id}!`);
+        } else {
+          prp._mortarCd = 1.0;
+        }
+      }
+    }
+
     if (prp.hp <= 0) {
+      if (prp.occupantIds?.length > 0) {
+        for (const pid of prp.occupantIds) {
+          const op = world.people.find((item) => item.id === pid);
+          if (op) {
+            op.inVehicleId = null;
+            for (const pt of Object.values(op.pts)) { pt.x = prp.x; pt.ox = prp.x; }
+          }
+        }
+        prp.occupantIds = [];
+      }
       world.spawnDebris(prp);
       world.spawnDust(prp.x, prp.y, 8);
       if (prp.material === 'barrel') {
@@ -1467,15 +1919,18 @@ function tick(now) {
       } else if (prp.material === 'ammo') {
         explodeAt(prp.x, prp.y, 180, 36);
         world.log('Детонировал ящик с боеприпасами!');
+      } else if (prp.material === 'vehicle') {
+        explodeAt(prp.x, prp.y, 220, 36, true);
+        world.log(`Уничтожена техника: ${prp.name}!`);
       } else {
         world.audio.crumble();
         world.spawnSparks(prp.x, prp.y, 8);
       }
       if (world.dragProp === prp) world.dragProp = null;
+      removePropBody(prp, world);
       world.props.splice(i, 1);
     }
   }
-  resolvePropCollisions(world.props, world);
 
   if (world.mouse.down && world.mode === 'shoot' && world.fireTimer <= 0 && world.heldGunId !== null) {
     const held = world.guns.find((g) => g.id === world.heldGunId);
@@ -1493,8 +1948,21 @@ function tick(now) {
     pt.oy = pt.y - dy * 0.35;
   }
 
-  // Step people
+  // Step people (seated crew stay inside vehicle & protected from light small-arms)
   for (const p of world.people) {
+    if (p.inVehicleId != null) {
+      const veh = world.props.find((pr) => pr.id === p.inVehicleId);
+      if (!veh) {
+        p.inVehicleId = null;
+      } else {
+        for (const pt of Object.values(p.pts)) {
+          pt.x = veh.x; pt.ox = veh.x;
+          pt.y = veh.y; pt.oy = veh.y;
+        }
+        stepPhysiology(p, dt, world);
+        continue;
+      }
+    }
     stepRagdoll(p, dt, world);
     stepPhysiology(p, dt, world);
     if (world.aiSelfAid) stepSelfAidAI(p, dt, world);
@@ -1521,6 +1989,20 @@ function tick(now) {
         break;
       }
 
+      if (pr.isFlak && world.drones.length > 0) {
+        let flakBurst = false;
+        for (const dr of world.drones) {
+          if (dr.dead || dr.falling) continue;
+          if (Math.hypot(pr.x - dr.x, pr.y - dr.y) <= dr.spec.radius + 38) {
+            explodeAt(pr.x, pr.y, 95, 14);
+            remove = true;
+            flakBurst = true;
+            break;
+          }
+        }
+        if (flakBurst) break;
+      }
+
       if (hitDronesWithProjectile(world, prevX, prevY, pr.x, pr.y, pr, explodeAt)) {
         remove = true;
         break;
@@ -1541,6 +2023,11 @@ function tick(now) {
           Math.abs(ly) <= prp.h * 0.5
         ) {
           prp.vrot = (prp.vrot || 0) + Math.sign(pr.vx || 1) * (ly / (prp.h || 40)) * 0.6;
+          wakePropBody(prp);
+          if (!prp.bulletHoles) prp.bulletHoles = [];
+          if (prp.material !== 'net' && prp.material !== 'glass' && prp.bulletHoles.length < 24) {
+            prp.bulletHoles.push({ x: lx, y: ly, r: pr.penetration > 4 ? 2.3 : 1.5 });
+          }
           const dmgMult = prp.material === 'glass' ? 1.0
             : prp.material === 'barrel' ? 0.18
             : prp.material === 'wood' ? 0.09
@@ -1578,8 +2065,11 @@ function tick(now) {
 
       let hitThisSubstep = false;
       for (const p of world.people) {
+        if (p.inVehicleId != null) continue;
         if (pr.shooterId && p.id === pr.shooterId) continue;
         if (pr.shooterFaction && pr.shooterFaction !== 'neutral' && p.faction === pr.shooterFaction) continue;
+        const ch = p.pts.chest;
+        if (ch && (Math.abs(pr.x - ch.x) > 130 || Math.abs(pr.y - ch.y) > 140)) continue;
         // Suppression check when bullet whizzes near head
         if (Math.hypot(pr.x - p.pts.head.x, pr.y - p.pts.head.y) < 58) {
           p.suppression = Math.min(1, p.suppression + 0.14);
@@ -1614,17 +2104,30 @@ function tick(now) {
     if (remove) world.projectiles.splice(i, 1);
   }
 
-  // Step grenades & RPG
+  // Step grenades, RPG, Javelin & Mortar shells
   for (let i = world.grenades.length - 1; i >= 0; i--) {
     const g = world.grenades[i];
+    if (g.isJavelin) {
+      if (g.climbTimer > 0) {
+        g.climbTimer -= dt;
+      } else if (!g.diving) {
+        g.diving = true;
+        const dx = g.targetX - g.x;
+        const dy = g.targetY - g.y;
+        const dist = Math.hypot(dx, dy) || 1;
+        g.vx = (dx / dist) * 960;
+        g.vy = (dy / dist) * 960;
+      }
+    }
     g.x += g.vx * dt;
     g.y += g.vy * dt;
     if (!g.isRpg) g.vy += 650 * dt;
     g.fuse -= dt;
 
     let hitSomething = g.fuse <= 0 || g.y >= world.floorY - 4 || g.x < 10 || g.x > world.width - 10;
-    if ((g.isRpg || g.isMolotov || g.impactDetonate) && !hitSomething) {
+    if ((g.isRpg || g.isMolotov || g.impactDetonate) && !hitSomething && !(g.isJavelin && g.climbTimer > 0)) {
       for (const p of world.people) {
+        if (p.inVehicleId != null) continue;
         if (findHitSegment(p, g.x, g.y, 14)) {
           hitSomething = true;
           break;
@@ -1633,6 +2136,7 @@ function tick(now) {
       if (!hitSomething) {
         for (const prp of world.props) {
           if (Math.abs(g.x - prp.x) <= prp.w * 0.5 && Math.abs(g.y - prp.y) <= prp.h * 0.5) {
+            if (g.isJavelin) prp.hp -= 1900; // massive top-attack shaped charge vs armor
             hitSomething = true;
             break;
           }
@@ -1648,22 +2152,44 @@ function tick(now) {
     }
 
     if (hitSomething) {
-      if (g.isMolotov) {
+      if (g.isCluster) {
+        world.audio.droneDrop();
+        world.spawnSparks(g.x, g.y, 10);
+        for (let k = -2; k <= 3; k++) {
+          world.grenades.push({
+            x: g.x + k * 8,
+            y: g.y,
+            vx: g.vx + k * 75,
+            vy: Math.max(60, g.vy + 40 + Math.abs(k) * 20),
+            fuse: 2.2,
+            isRpg: false,
+            impactDetonate: true,
+          });
+        }
+        world.log('Кассетный контейнер раскрылся на 6 суббоеприпасов!');
+      } else if (g.isMolotov) {
         world.audio.explosion();
         world.spawnFire(g.x, 5);
         for (const p of world.people) {
           if (Math.abs(p.pts.chest.x - g.x) < 75) p.burningTimer = 6.5;
         }
         world.log('Коктейль Молотова: разлив огня!');
+      } else if (g.isThermobaric) {
+        explodeAt(g.x, Math.min(world.floorY - 6, g.y), 260, 18, true);
+        world.log('Термобарический взрыв!');
+      } else if (g.isJavelin) {
+        explodeAt(g.x, Math.min(world.floorY - 6, g.y), 215, 40, false);
+        world.log('Попадание ПТУР «Джавелин»!');
       } else {
-        explodeAt(g.x, Math.min(world.floorY - 6, g.y), g.isRpg ? 185 : 140, g.isRpg ? 32 : 24);
+        explodeAt(g.x, Math.min(world.floorY - 6, g.y), g.isRpg ? 185 : g.isMortar ? 195 : 140, g.isRpg || g.isMortar ? 32 : 24);
       }
       world.grenades.splice(i, 1);
     }
   }
 
-  // Step drones
+  // Step drones & update continuous spatial drone rotor/engine audio
   stepDrones(world, dt, explodeAt);
+  world.audio.updateDronesAudio(world);
 
   // Step mines
   for (let i = world.mines.length - 1; i >= 0; i--) {

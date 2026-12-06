@@ -223,12 +223,18 @@ export class SoundEngine {
     osc.stop(this.ctx.currentTime + 0.21);
   }
 
-  explosion() {
+  explosion(power = 1.0) {
     this.init();
     if (!this.ctx) return;
-    this.punchLayer({ startFreq: 110, endFreq: 24, duration: 0.35, gainVal: 0.7 });
-    this.noiseLayer({ duration: 0.75, startFreq: 1100, endFreq: 90, gainVal: 0.62, filterType: 'lowpass', saturate: true });
-    this.noiseLayer({ delay: 0.08, duration: 0.9, startFreq: 450, endFreq: 75, gainVal: 0.28, filterType: 'lowpass' });
+    const p = Math.max(0.45, Math.min(1.8, power));
+    // 1. Sharp shockwave transient crack
+    this.noiseLayer({ duration: 0.065, startFreq: 3400, endFreq: 750, gainVal: 0.55 * Math.min(1.4, p), filterType: 'bandpass', q: 1.1, saturate: true });
+    // 2. Deep chest-thumping sub-bass punch
+    this.punchLayer({ startFreq: 145, endFreq: 18, duration: 0.42 * p, gainVal: 0.92 * Math.min(1.45, p) });
+    // 3. Saturated fireball blast roar
+    this.noiseLayer({ duration: 0.95 * p, startFreq: 1450, endFreq: 70, gainVal: 0.78 * Math.min(1.4, p), filterType: 'lowpass', saturate: true });
+    // 4. Rolling distant echo & shrapnel/debris tail
+    this.noiseLayer({ delay: 0.11, duration: 1.15 * p, startFreq: 520, endFreq: 65, gainVal: 0.32 * Math.min(1.3, p), filterType: 'lowpass' });
   }
 
   boneCrack() {
@@ -300,6 +306,127 @@ export class SoundEngine {
     gain.connect(this.ctx.destination);
     osc.start();
     osc.stop(this.ctx.currentTime + 0.16);
+  }
+
+  _ensureDroneLoops() {
+    if (!this.ctx || this._droneLoops) return;
+    const now = this.ctx.currentTime;
+
+    // 1. FPV / Lancet / Hexacopter high-RPM propeller whine + blade flutter LFO
+    const fpvGain = this.ctx.createGain();
+    fpvGain.gain.setValueAtTime(0, now);
+    const fpvFilter = this.ctx.createBiquadFilter();
+    fpvFilter.type = 'bandpass';
+    fpvFilter.frequency.setValueAtTime(480, now);
+    fpvFilter.Q.setValueAtTime(1.8, now);
+
+    const fpvOsc1 = this.ctx.createOscillator();
+    fpvOsc1.type = 'sawtooth';
+    fpvOsc1.frequency.setValueAtTime(220, now);
+    const fpvOsc2 = this.ctx.createOscillator();
+    fpvOsc2.type = 'triangle';
+    fpvOsc2.frequency.setValueAtTime(227, now);
+
+    const fpvLfo = this.ctx.createOscillator();
+    fpvLfo.frequency.setValueAtTime(34, now);
+    const fpvLfoGain = this.ctx.createGain();
+    fpvLfoGain.gain.setValueAtTime(48, now);
+    fpvLfo.connect(fpvLfoGain);
+    fpvLfoGain.connect(fpvOsc1.frequency);
+
+    fpvOsc1.connect(fpvFilter);
+    fpvOsc2.connect(fpvFilter);
+    fpvFilter.connect(fpvGain);
+    fpvGain.connect(this.ctx.destination);
+    fpvOsc1.start(now);
+    fpvOsc2.start(now);
+    fpvLfo.start(now);
+
+    // 2. Shahed / Geran-2 low-frequency 2-stroke moped engine chatter
+    const shGain = this.ctx.createGain();
+    shGain.gain.setValueAtTime(0, now);
+    const shFilter = this.ctx.createBiquadFilter();
+    shFilter.type = 'lowpass';
+    shFilter.frequency.setValueAtTime(260, now);
+
+    const shOsc = this.ctx.createOscillator();
+    shOsc.type = 'sawtooth';
+    shOsc.frequency.setValueAtTime(64, now);
+    const shLfo = this.ctx.createOscillator();
+    shLfo.type = 'square';
+    shLfo.frequency.setValueAtTime(27, now);
+    const shLfoGain = this.ctx.createGain();
+    shLfoGain.gain.setValueAtTime(0.028, now);
+    shLfo.connect(shLfoGain);
+    shLfoGain.connect(shGain.gain);
+
+    shOsc.connect(shFilter);
+    shFilter.connect(shGain);
+    shGain.connect(this.ctx.destination);
+    shOsc.start(now);
+    shLfo.start(now);
+
+    this._droneLoops = { fpvGain, fpvFilter, fpvOsc1, fpvOsc2, shGain, shOsc };
+  }
+
+  updateDronesAudio(world) {
+    if (!this.ctx) return;
+    this._ensureDroneLoops();
+    if (!this._droneLoops) return;
+
+    const now = this.ctx.currentTime;
+    const L = this._droneLoops;
+    const drones = world.drones || [];
+    if (world.paused || drones.length === 0) {
+      L.fpvGain.gain.setTargetAtTime(0, now, 0.06);
+      L.shGain.gain.setTargetAtTime(0, now, 0.06);
+      return;
+    }
+
+    const camCenterX = (world.viewWidth * 0.5 - world.camera.x) / world.camera.zoom;
+    const camCenterY = (world.viewHeight * 0.5 - world.camera.y) / world.camera.zoom;
+
+    let bestFpvDist = Infinity;
+    let bestFpvSpeed = 0;
+    let isHex = false;
+    let bestShDist = Infinity;
+    let bestShSpeed = 0;
+
+    for (const d of drones) {
+      if (d.dead) continue;
+      const dist = Math.hypot(d.x - camCenterX, d.y - camCenterY);
+      const spd = Math.hypot(d.vx, d.vy);
+      if (d.type === 'shahed') {
+        if (dist < bestShDist) { bestShDist = dist; bestShSpeed = spd; }
+      } else {
+        if (dist < bestFpvDist) {
+          bestFpvDist = dist;
+          bestFpvSpeed = spd;
+          isHex = d.type === 'heavy_hex' || d.type === 'cluster_hex';
+        }
+      }
+    }
+
+    if (bestFpvDist < 1400) {
+      const vol = Math.max(0, 1 - bestFpvDist / 1400) * 0.075;
+      const baseHz = isHex ? 115 : 215;
+      const pitch = baseHz + Math.min(185, bestFpvSpeed * 0.22);
+      L.fpvOsc1.frequency.setTargetAtTime(pitch, now, 0.05);
+      L.fpvOsc2.frequency.setTargetAtTime(pitch * 1.035, now, 0.05);
+      L.fpvFilter.frequency.setTargetAtTime(pitch * 2.1, now, 0.05);
+      L.fpvGain.gain.setTargetAtTime(vol, now, 0.06);
+    } else {
+      L.fpvGain.gain.setTargetAtTime(0, now, 0.06);
+    }
+
+    if (bestShDist < 1900) {
+      const vol = Math.max(0, 1 - bestShDist / 1900) * 0.085;
+      const pitch = 58 + Math.min(28, bestShSpeed * 0.035);
+      L.shOsc.frequency.setTargetAtTime(pitch, now, 0.08);
+      L.shGain.gain.setTargetAtTime(vol, now, 0.08);
+    } else {
+      L.shGain.gain.setTargetAtTime(0, now, 0.08);
+    }
   }
 
   crumble() {

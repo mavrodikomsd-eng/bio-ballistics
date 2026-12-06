@@ -1,3 +1,4 @@
+import Matter from 'matter-js';
 import { createWound } from './physiology.js';
 import { resolveArmorHit } from './ballistics.js';
 import { severSegment } from './physics.js';
@@ -171,6 +172,159 @@ export const PROP_TEMPLATES = [
     energyMult: 0.2,
     color: '#475569',
     desc: 'Тяжёлая железобетонная крыша. Падает вниз при сносе стен, ломая всё под собой.'
+  },
+  {
+    id: 'ew_jammer',
+    name: 'Станция РЭБ (Купол 420px)',
+    tag: 'ПВО-РЭБ',
+    w: 38,
+    h: 52,
+    hp: 260,
+    material: 'ew',
+    ewRadius: 420,
+    penetrationCost: 2.8,
+    energyMult: 0.45,
+    color: '#1e3a5f',
+    desc: 'Подавляет связь FPV и «Ланцета» в радиусе 420px: дроны теряют управление и падают. На «Шахед» действует слабо.'
+  },
+  {
+    id: 'pickup_truck',
+    name: 'Пикап (Техника)',
+    tag: 'Техника',
+    w: 480,
+    h: 185,
+    hp: 1050,
+    material: 'vehicle',
+    vehicleType: 'pickup',
+    penetrationCost: 2.4,
+    energyMult: 0.42,
+    color: '#3f4a3c',
+    desc: 'Полноразмерный внедорожник: держит пистолет и мелкие осколки, при уничтожении взрывается.'
+  },
+  {
+    id: 'mog_pickup',
+    name: 'МОГ ПВО (Пикап с турелью)',
+    tag: 'ПВО-МОГ',
+    w: 480,
+    h: 190,
+    hp: 1100,
+    material: 'vehicle',
+    vehicleType: 'mog',
+    penetrationCost: 2.6,
+    energyMult: 0.4,
+    color: '#354032',
+    desc: 'Мобильная огневая группа ПВО: автоматическая турель 7.62/12.7 в кузове отслеживает и сбивает дроны.'
+  },
+  {
+    id: 'btr80',
+    name: 'БТР-80 (Бронетехника)',
+    tag: 'Броня Кл. 5',
+    w: 680,
+    h: 245,
+    hp: 3200,
+    material: 'vehicle',
+    vehicleType: 'btr',
+    penetrationCost: 5.4,
+    energyMult: 0.22,
+    color: '#364134',
+    desc: 'Полноразмерный БТР-80 (выше роста бойца): держит автоматы, пробивается .50 BMG / РПГ / FPV.'
+  },
+  {
+    id: 'zu23',
+    name: 'Зенитка ЗУ-23-2 (ПВО)',
+    tag: 'ПВО-ЗУ',
+    w: 170,
+    h: 108,
+    hp: 1500,
+    material: 'vehicle',
+    vehicleType: 'zu23',
+    penetrationCost: 3.8,
+    energyMult: 0.35,
+    color: '#3d4838',
+    desc: 'Спаренная 23-мм зенитка: бьёт по дронам разрывными снарядами с воздушным подрывом.'
+  },
+  {
+    id: 'mortar_82',
+    name: 'Миномёт 82-мм (Позиция)',
+    tag: 'Миномёт',
+    w: 76,
+    h: 72,
+    hp: 480,
+    material: 'artillery',
+    penetrationCost: 2.5,
+    energyMult: 0.45,
+    color: '#334155',
+    desc: 'Автономный миномётный расчёт: ведёт навесной огонь по врагам поверх крыш и укрытий.'
+  },
+  {
+    id: 'steel_beam',
+    name: 'Стальная балка / Ферма',
+    tag: 'Стройка',
+    w: 210,
+    h: 18,
+    hp: 1450,
+    material: 'steel',
+    isStructural: true,
+    penetrationCost: 6.2,
+    energyMult: 0.25,
+    color: '#475569',
+    desc: 'Прочная несущая стальная балка для мостов, перекрытий и пролётов.'
+  },
+  {
+    id: 'concrete_panel',
+    name: 'Бетонная стена (Панель)',
+    tag: 'Стройка',
+    w: 32,
+    h: 144,
+    hp: 940,
+    material: 'concrete',
+    isStructural: true,
+    penetrationCost: 5.5,
+    energyMult: 0.22,
+    color: '#5a626d',
+    desc: 'Широкая несущая железобетонная панель для возведения зданий.'
+  },
+  {
+    id: 'brick_pillar',
+    name: 'Кирпичная опора',
+    tag: 'Стройка',
+    w: 30,
+    h: 144,
+    hp: 620,
+    material: 'concrete',
+    isStructural: true,
+    penetrationCost: 4.2,
+    energyMult: 0.32,
+    color: '#7c3a2d',
+    desc: 'Кирпичная колонна для зданий и арок, легче крошится от осколков и пуль.'
+  },
+  {
+    id: 'roof_metal',
+    name: 'Профнастил (Крыша)',
+    tag: 'Стройка',
+    w: 194,
+    h: 14,
+    hp: 290,
+    material: 'steel',
+    isStructural: true,
+    penetrationCost: 2.2,
+    energyMult: 0.55,
+    color: '#334155',
+    desc: 'Лёгкое металлическое перекрытие: легко срывается взрывной волной.'
+  },
+  {
+    id: 'stair_ramp',
+    name: 'Настил / Балка-пандус',
+    tag: 'Стройка',
+    w: 136,
+    h: 16,
+    hp: 410,
+    material: 'wood',
+    isStructural: true,
+    penetrationCost: 1.8,
+    energyMult: 0.5,
+    color: '#784e2a',
+    desc: 'Деревянный строительный настил для мостиков, переходов и баррикад.'
   }
 ];
 
@@ -205,6 +359,27 @@ function buildBuilding(x, floorY, floors = 1, bays = 1) {
     }
   }
   return list;
+}
+
+function buildAmmoHangar(x, floorY) {
+  return [
+    // Reinforced concrete ammo hangar (2 wide bays, stacked ammo crates, barrels, EW + net)
+    { tpl: 'concrete_pillar', x: x - 178, y: floorY - 72 },
+    { tpl: 'concrete_pillar', x: x, y: floorY - 72 },
+    { tpl: 'concrete_pillar', x: x + 178, y: floorY - 72 },
+    { tpl: 'roof_slab', x: x - 96, y: floorY - 155 },
+    { tpl: 'roof_slab', x: x + 96, y: floorY - 155 },
+    { tpl: 'ammo_crate', x: x - 110, y: floorY - 16 },
+    { tpl: 'ammo_crate', x: x - 110, y: floorY - 48 },
+    { tpl: 'ammo_crate', x: x - 55, y: floorY - 16 },
+    { tpl: 'fuel_barrel', x: x + 65, y: floorY - 27 },
+    { tpl: 'ammo_crate', x: x + 118, y: floorY - 16 },
+    { tpl: 'ammo_crate', x: x + 118, y: floorY - 48 },
+    { tpl: 'sandbag_wall', x: x - 96, y: floorY - 188 },
+    { tpl: 'sandbag_wall', x: x + 96, y: floorY - 188 },
+    { tpl: 'anti_drone_net', x: x - 215, y: floorY - 59 },
+    { tpl: 'ew_jammer', x: x + 235, y: floorY - 26 },
+  ];
 }
 
 export const MAP_PRESETS = [
@@ -276,25 +451,185 @@ export const MAP_PRESETS = [
     build(floorY) {
       return [
         ...buildBuilding(720, floorY, 1, 1),
-        { tpl: 'steel_shield', x: 1120, y: floorY - 38 },
-        { tpl: 'ammo_crate', x: 1440, y: floorY - 16 },
-        { tpl: 'fuel_barrel', x: 1740, y: floorY - 27 },
+        ...buildAmmoHangar(1360, floorY),
         ...buildBuilding(2280, floorY, 3, 2),
-        { tpl: 'fuel_barrel', x: 2740, y: floorY - 27 },
-        { tpl: 'steel_shield', x: 3120, y: floorY - 38 },
-        ...buildBuilding(3640, floorY, 2, 1),
-        { tpl: 'anti_drone_net', x: 3980, y: floorY - 59 },
+        { tpl: 'fuel_barrel', x: 2660, y: floorY - 27 },
+        { tpl: 'btr80', x: 3060, y: floorY - 123 },
+        { tpl: 'steel_shield', x: 3440, y: floorY - 38 },
+        ...buildBuilding(3780, floorY, 2, 1),
+        { tpl: 'anti_drone_net', x: 4060, y: floorY - 59 },
       ];
+    }
+  },
+  {
+    id: 'hangar',
+    name: 'Ангар с боеприпасами (3800px)',
+    width: 3800,
+    height: 1200,
+    floorY: 1100,
+    build(floorY) {
+      return [
+        { tpl: 'mog_pickup', x: 740, y: floorY - 95 },
+        { tpl: 'sandbag_wall', x: 1120, y: floorY - 22 },
+        ...buildAmmoHangar(1860, floorY),
+        { tpl: 'btr80', x: 2620, y: floorY - 123 },
+        { tpl: 'concrete_block', x: 3040, y: floorY - 36 },
+        { tpl: 'sandbag_wall', x: 3260, y: floorY - 22 },
+      ];
+    }
+  },
+  {
+    id: 'mega_city',
+    name: 'Мега-здание 5 этажей (5000px)',
+    width: 5000,
+    height: 1450,
+    floorY: 1350,
+    build(floorY) {
+      const list = [];
+      // Massive 5-story, 3-bay building at center (x = 2500)
+      const bayW = 196;
+      const startX = 2500 - bayW;
+      let baseY = floorY;
+      for (let f = 0; f < 5; f++) {
+        for (let b = 0; b < 3; b++) {
+          const bx = startX + b * bayW;
+          const pillarTpl = f >= 3 ? 'brick_pillar' : (b === 1 ? 'concrete_panel' : 'concrete_pillar');
+          list.push({ tpl: pillarTpl, x: bx - 80, y: baseY - 72 });
+          list.push({ tpl: pillarTpl, x: bx + 80, y: baseY - 72 });
+          if (f < 4) list.push({ tpl: 'glass_pane', x: bx - 54, y: baseY - 37 });
+          if (f === 0 && b === 1) list.push({ tpl: 'ammo_crate', x: bx, y: baseY - 16 });
+          else if (f === 2 && b === 0) list.push({ tpl: 'fuel_barrel', x: bx + 10, y: baseY - 27 });
+          else if (f % 2 === 1) list.push({ tpl: 'sandbag_wall', x: bx + 8, y: baseY - 22 });
+          else list.push({ tpl: 'wood_crate', x: bx, y: baseY - 22 });
+          const slabTpl = f === 4 ? 'roof_metal' : (f === 2 ? 'steel_beam' : 'roof_slab');
+          list.push({ tpl: slabTpl, x: bx, y: baseY - 155 });
+        }
+        baseY -= 166;
+      }
+      // Rooftop defenses & surrounding street objects
+      list.push({ tpl: 'sandbag_wall', x: startX - 20, y: baseY - 22 });
+      list.push({ tpl: 'zu23', x: 2500, y: baseY - 54 });
+      list.push({ tpl: 'sandbag_wall', x: startX + bayW * 2 + 20, y: baseY - 22 });
+      list.push({ tpl: 'btr80', x: 1680, y: floorY - 123 });
+      list.push({ tpl: 'mog_pickup', x: 3320, y: floorY - 95 });
+      list.push({ tpl: 'ew_jammer', x: 2040, y: floorY - 26 });
+      return list;
     }
   }
 ];
 
 let nextPropId = 1;
 
-export function createProp(templateId, x, y) {
+function getPropDensity(material) {
+  if (material === 'concrete' || material === 'steel') return 0.008;
+  if (material === 'vehicle') return 0.006;
+  if (material === 'sandbag' || material === 'ew') return 0.004;
+  if (material === 'glass') return 0.0012;
+  return 0.0018;
+}
+
+export function initMatterWorld(world) {
+  const engine = Matter.Engine.create({
+    positionIterations: 12,
+    velocityIterations: 10,
+    enableSleeping: true,
+    gravity: { x: 0, y: 1.45, scale: 0.001 },
+  });
+
+  const floorH = 240;
+  const floor = Matter.Bodies.rectangle(
+    world.width * 0.5,
+    world.floorY + floorH * 0.5,
+    world.width + 600,
+    floorH,
+    { isStatic: true, friction: 0.95, restitution: 0.04, label: 'floor' }
+  );
+  const wallLeft = Matter.Bodies.rectangle(-25, world.height * 0.5, 80, world.height + 800, {
+    isStatic: true, friction: 0.5, restitution: 0.1, label: 'wall'
+  });
+  const wallRight = Matter.Bodies.rectangle(world.width + 25, world.height * 0.5, 80, world.height + 800, {
+    isStatic: true, friction: 0.5, restitution: 0.1, label: 'wall'
+  });
+
+  Matter.Composite.add(engine.world, [floor, wallLeft, wallRight]);
+  world.matterEngine = engine;
+  world.welds = [];
+  world._matterBounds = { floor, wallLeft, wallRight };
+  return engine;
+}
+
+export function weldBuildingProps(world) {
+  if (!world.matterEngine || !world.props) return;
+  if (!world.welds) world.welds = [];
+  const structProps = world.props.filter(
+    (p) => p.body && (p.isStructural || p.id === 'concrete_pillar' || p.id === 'roof_slab' || p.material === 'concrete' || p.material === 'steel')
+  );
+  for (let i = 0; i < structProps.length; i++) {
+    for (let j = i + 1; j < structProps.length; j++) {
+      const a = structProps[i];
+      const b = structProps[j];
+      if (a.material === 'net' || b.material === 'net') continue;
+      // Only weld pillars/panels to horizontal slabs/beams that actually touch
+      const aHoriz = a.w > a.h * 2;
+      const bHoriz = b.w > b.h * 2;
+      if (aHoriz === bHoriz) continue;
+      const ox = (a.w + b.w) * 0.5 - Math.abs(a.x - b.x);
+      const oy = (a.h + b.h) * 0.5 - Math.abs(a.y - b.y);
+      if (ox > 4 && oy > -6 && oy < 18) {
+        const contactX = (Math.max(a.x - a.w * 0.5, b.x - b.w * 0.5) + Math.min(a.x + a.w * 0.5, b.x + b.w * 0.5)) * 0.5;
+        const contactY = a.y < b.y ? (a.y + a.h * 0.5) : (b.y + b.h * 0.5);
+        const c = Matter.Constraint.create({
+          bodyA: a.body,
+          bodyB: b.body,
+          pointA: { x: contactX - a.x, y: contactY - a.y },
+          pointB: { x: contactX - b.x, y: contactY - b.y },
+          stiffness: 0.88,
+          damping: 0.18,
+          length: 0,
+        });
+        Matter.Composite.add(world.matterEngine.world, c);
+        world.welds.push({
+          constraint: c,
+          propA: a,
+          propB: b,
+          breakForce: 28,
+        });
+      }
+    }
+  }
+}
+
+export function breakWeldsInRadius(world, x, y, radius) {
+  if (!world.welds || !world.matterEngine) return;
+  for (let i = world.welds.length - 1; i >= 0; i--) {
+    const w = world.welds[i];
+    const wx = w.propA.x + w.constraint.pointA.x;
+    const wy = w.propA.y + w.constraint.pointA.y;
+    if (Math.hypot(wx - x, wy - y) < radius * 0.92) {
+      Matter.Composite.remove(world.matterEngine.world, w.constraint);
+      world.welds.splice(i, 1);
+      if (world.spawnSparks) world.spawnSparks(wx, wy, 4);
+    }
+  }
+}
+
+export function createProp(templateId, x, y, world = null) {
   const tpl = PROP_TEMPLATES.find((t) => t.id === templateId);
   if (!tpl) return null;
-  return {
+
+  const isNet = tpl.material === 'net';
+  const body = Matter.Bodies.rectangle(x, y, tpl.w, tpl.h, {
+    density: getPropDensity(tpl.material),
+    friction: 0.85,
+    frictionStatic: 1.0,
+    frictionAir: 0.012,
+    restitution: tpl.material === 'wood' || tpl.material === 'barrel' ? 0.12 : 0.03,
+    isStatic: isNet,
+    isSensor: isNet,
+    collisionFilter: isNet ? { category: 0x0002, mask: 0x0000 } : { category: 0x0001, mask: 0x0001 },
+  });
+
+  const prop = {
     id: nextPropId++,
     ...tpl,
     x,
@@ -304,7 +639,78 @@ export function createProp(templateId, x, y) {
     angle: 0,
     vrot: 0,
     maxHp: tpl.hp,
+    body,
+    _prevVy: 0,
   };
+  body.propRef = prop;
+
+  if (world) {
+    if (!world.matterEngine) initMatterWorld(world);
+    Matter.Composite.add(world.matterEngine.world, body);
+  }
+  return prop;
+}
+
+export function removePropBody(prop, world) {
+  if (world?.welds && world?.matterEngine) {
+    for (let i = world.welds.length - 1; i >= 0; i--) {
+      const w = world.welds[i];
+      if (w.propA === prop || w.propB === prop) {
+        Matter.Composite.remove(world.matterEngine.world, w.constraint);
+        world.welds.splice(i, 1);
+      }
+    }
+  }
+  if (prop?.body && world?.matterEngine) {
+    Matter.Composite.remove(world.matterEngine.world, prop.body);
+  }
+}
+
+export function applyExplosionForceToProp(prop, blastX, blastY, radius, k) {
+  if (!prop.body) return;
+  Matter.Sleeping.set(prop.body, false);
+  const dx = prop.x - blastX;
+  const dy = prop.y - blastY;
+  const d = Math.hypot(dx, dy) || 1;
+  const massScale = Math.max(1, prop.body.mass * 0.15);
+  const impulse = (k * 22) / massScale;
+  const vx = (dx / d) * impulse;
+  const vy = (dy / d) * impulse - (k * 6.2) / massScale;
+  Matter.Body.setVelocity(prop.body, {
+    x: prop.body.velocity.x + vx,
+    y: prop.body.velocity.y + vy,
+  });
+  // Physical torque from offset blast vector
+  const torqueArm = (dx * 0.0004 - dy * 0.0002) * k;
+  Matter.Body.setAngularVelocity(
+    prop.body,
+    Math.max(-0.14, Math.min(0.14, prop.body.angularVelocity + torqueArm))
+  );
+}
+
+export function dragPropTo(prop, targetX, targetY) {
+  if (!prop?.body) return;
+  Matter.Sleeping.set(prop.body, false);
+  const dx = targetX - prop.body.position.x;
+  const dy = targetY - prop.body.position.y;
+  Matter.Body.setVelocity(prop.body, {
+    x: Math.max(-22, Math.min(22, dx * 0.22)),
+    y: Math.max(-22, Math.min(22, dy * 0.22)),
+  });
+  Matter.Body.setAngularVelocity(prop.body, prop.body.angularVelocity * 0.85);
+}
+
+export function wakePropBody(prop) {
+  if (prop?.body) Matter.Sleeping.set(prop.body, false);
+}
+
+export function driveVehicle(prop, speedPxPerFrame) {
+  if (!prop?.body) return;
+  Matter.Sleeping.set(prop.body, false);
+  Matter.Body.setVelocity(prop.body, {
+    x: speedPxPerFrame,
+    y: prop.body.velocity.y,
+  });
 }
 
 export function getPropHalfExtents(prop) {
@@ -317,226 +723,147 @@ export function getPropHalfExtents(prop) {
   };
 }
 
-export function stepProp(prop, dt, world) {
-  prop.vy += 880 * dt;
-  prop.x += prop.vx * dt;
-  prop.y += prop.vy * dt;
-  prop.angle = (prop.angle || 0) + (prop.vrot || 0) * dt;
-  prop.vx *= 0.994;
-  prop.vrot = (prop.vrot || 0) * 0.985;
+export function stepPropsPhysics(world, dt) {
+  if (!world.matterEngine) initMatterWorld(world);
+  if (dt <= 0) return;
 
-  const { hw: halfW, hh: halfH } = getPropHalfExtents(prop);
-
-  if (prop.y + halfH >= world.floorY) {
-    const impactVy = prop.vy;
-    prop.y = world.floorY - halfH;
-    prop.vy = impactVy > 130 ? -impactVy * 0.16 : 0;
-    prop.vx *= 0.78;
-    // Friction + gravity torque tending to settle onto nearest flat 90-deg face
-    const snap = Math.round(prop.angle / (Math.PI * 0.5)) * (Math.PI * 0.5);
-    const diff = snap - prop.angle;
-    prop.vrot += diff * 18 * dt;
-    prop.vrot *= 0.84;
-    if (Math.abs(diff) < 0.04 && Math.abs(prop.vrot) < 0.15) {
-      prop.angle = snap;
-      prop.vrot = 0;
-    }
-    if (impactVy > 340 && prop.material === 'glass') {
-      prop.hp = 0;
-    } else if (impactVy > 260 && (prop.material === 'concrete' || prop.material === 'wood')) {
-      prop.hp -= (impactVy - 220) * 1.1;
-      if (world.spawnDust) world.spawnDust(prop.x, world.floorY - 4, 4);
+  // Ensure any props added without world are registered
+  for (const p of world.props) {
+    if (p.body && !Matter.Composite.get(world.matterEngine.world, p.body.id, 'body')) {
+      Matter.Composite.add(world.matterEngine.world, p.body);
     }
   }
-  if (prop.x - halfW < 15) {
-    prop.x = 15 + halfW;
-    prop.vx = Math.abs(prop.vx) * 0.3;
-    prop.vrot += (prop.vy * 0.004);
-  }
-  if (prop.x + halfW > world.width - 15) {
-    prop.x = world.width - 15 - halfW;
-    prop.vx = -Math.abs(prop.vx) * 0.3;
-    prop.vrot -= (prop.vy * 0.004);
+
+  // Run fixed substeps <= 16.67ms for rock-solid stacking
+  const totalMs = Math.min(33.3, dt * 1000);
+  const steps = totalMs > 17 ? 2 : 1;
+  const stepMs = totalMs / steps;
+  for (let s = 0; s < steps; s++) {
+    Matter.Engine.update(world.matterEngine, stepMs);
   }
 
-  prop._crushTimer = Math.max(0, (prop._crushTimer || 0) - dt);
+  // Break overstressed building welds when supports collapse
+  if (world.welds) {
+    for (let i = world.welds.length - 1; i >= 0; i--) {
+      const w = world.welds[i];
+      if (w.propA.hp <= 0 || w.propB.hp <= 0) {
+        Matter.Composite.remove(world.matterEngine.world, w.constraint);
+        world.welds.splice(i, 1);
+        continue;
+      }
+      const c = w.constraint;
+      const ax = w.propA.body.position.x + (c.pointA.x * Math.cos(w.propA.body.angle) - c.pointA.y * Math.sin(w.propA.body.angle));
+      const ay = w.propA.body.position.y + (c.pointA.x * Math.sin(w.propA.body.angle) + c.pointA.y * Math.cos(w.propA.body.angle));
+      const bx = w.propB.body.position.x + (c.pointB.x * Math.cos(w.propB.body.angle) - c.pointB.y * Math.sin(w.propB.body.angle));
+      const by = w.propB.body.position.y + (c.pointB.x * Math.sin(w.propB.body.angle) + c.pointB.y * Math.cos(w.propB.body.angle));
+      if (Math.hypot(bx - ax, by - ay) > w.breakForce) {
+        Matter.Composite.remove(world.matterEngine.world, c);
+        world.welds.splice(i, 1);
+        if (world.spawnDust) world.spawnDust(ax, ay, 3);
+      }
+    }
+  }
 
-  // Falling or thrown prop impact force & trauma calculation
-  const impactSpeed = Math.hypot(prop.vx, prop.vy);
-  if ((prop.vy > 140 || impactSpeed > 210) && prop._crushTimer <= 0 && prop.material !== 'net') {
-    const matMult = prop.material === 'concrete' || prop.material === 'steel' ? 1.35
-      : prop.material === 'sandbag' ? 1.1
-      : prop.material === 'glass' ? 0.55
-      : 0.85;
-    const massFactor = Math.max(0.55, (prop.w * prop.h) / 1800) * matMult;
-    const rawForce = impactSpeed * massFactor;
+  for (const prop of world.props) {
+    if (!prop.body) continue;
+    const prevVy = prop._prevVy || 0;
+    prop.x = prop.body.position.x;
+    prop.y = prop.body.position.y;
+    prop.angle = prop.body.angle;
+    prop.vx = prop.body.velocity.x * 60;
+    prop.vy = prop.body.velocity.y * 60;
+    prop.vrot = prop.body.angularVelocity * 60;
 
-    for (const person of world.people) {
-      for (const seg of person.segments) {
-        if (seg.severed) continue;
-        const a = person.pts[seg.a];
-        const b = person.pts[seg.b];
-        const mx = (a.x + b.x) * 0.5;
-        const my = (a.y + b.y) * 0.5;
-        if (Math.abs(mx - prop.x) < halfW + 8 && Math.abs(my - prop.y) < halfH + 8) {
-          const armorRes = resolveArmorHit(person, seg.id, 0.2, rawForce * 0.4, 0, world);
-          const eff = armorRes.stoppedBy ? armorRes.remainingEnergy * 1.45 : rawForce;
-          if (eff < 130) break;
+    // Sudden deceleration -> real impact damage & glass shatter
+    const deltaVy = prevVy - prop.vy;
+    if (deltaVy > 260) {
+      if (prop.material === 'glass') {
+        prop.hp = 0;
+      } else if (prop.material === 'concrete' || prop.material === 'wood') {
+        prop.hp -= (deltaVy - 220) * 0.85;
+        if (world.spawnDust) world.spawnDust(prop.x, prop.y + prop.h * 0.4, 3);
+      }
+    }
+    prop._prevVy = prop.vy;
 
-          prop._crushTimer = 0.28;
-          person.pain += Math.min(70, eff * 0.14);
+    // Falling or thrown prop impact force & trauma calculation on people
+    prop._crushTimer = Math.max(0, (prop._crushTimer || 0) - dt);
+    const impactSpeed = Math.hypot(prop.vx, prop.vy);
+    const { hw: halfW, hh: halfH } = getPropHalfExtents(prop);
+    if ((prop.vy > 140 || impactSpeed > 210) && prop._crushTimer <= 0 && prop.material !== 'net') {
+      const matMult = prop.material === 'concrete' || prop.material === 'steel' ? 1.35
+        : prop.material === 'sandbag' ? 1.1
+        : prop.material === 'glass' ? 0.55
+        : 0.85;
+      const massFactor = Math.max(0.55, (prop.w * prop.h) / 1800) * matMult;
+      const rawForce = impactSpeed * massFactor;
 
-          if (eff > 200) {
-            if (seg.limb && !seg.fractured) {
-              seg.fractured = true;
-              if (world.audio?.boneCrack) world.audio.boneCrack();
-            } else if (seg.id === 'chest' && !person.ribFracture) {
-              person.ribFracture = true;
-              if (world.audio?.boneCrack) world.audio.boneCrack();
-            }
-          }
+      for (const person of world.people) {
+        if (person.inVehicleId != null) continue;
+        for (const seg of person.segments) {
+          if (seg.severed) continue;
+          const a = person.pts[seg.a];
+          const b = person.pts[seg.b];
+          const mx = (a.x + b.x) * 0.5;
+          const my = (a.y + b.y) * 0.5;
+          if (Math.abs(mx - prop.x) < halfW + 8 && Math.abs(my - prop.y) < halfH + 8) {
+            const armorRes = resolveArmorHit(person, seg.id, 0.2, rawForce * 0.4, 0, world);
+            const eff = armorRes.stoppedBy ? armorRes.remainingEnergy * 1.45 : rawForce;
+            if (eff < 130) break;
 
-          if (eff > 780 && seg.limb) {
-            severSegment(person, seg.id, world);
-            world.log(`#${person.id} [${seg.label}]: РАЗМОЗЖЕНИЕ/ОТРЫВ от "${prop.name}" (сила ${Math.round(eff)})!`);
-          } else {
-            const isTorsoOrHead = seg.id === 'chest' || seg.id === 'abdomen' || seg.id === 'head';
-            const bleedType = eff > 420 && seg.limb ? 'arterial' : isTorsoOrHead ? 'internal' : 'venous';
-            const bleedRateMl = Math.min(75, Math.max(14, Math.round(eff * 0.09)));
-            createWound(person, {
-              segId: seg.id,
-              t: 0.5,
-              title: `${eff > 360 ? 'Размозжение' : 'Тупая травма'} (${prop.name}, ${Math.round(eff)} Н)`,
-              channelType: eff > 360 ? 'размозжение' : 'тупая травма',
-              depthCm: +(Math.min(12, eff * 0.015)).toFixed(1),
-              bleedType,
-              bleedRateMl,
-              vesselHit: bleedType === 'arterial' ? 'Раздавленная артерия' : bleedType === 'internal' ? 'Разрыв внутренних сосудов' : 'Гематома / вены',
-              organHit: seg.id === 'chest' ? 'Ушиб лёгкого / рёбер' : seg.id === 'head' ? 'ЧМТ / сотрясение' : seg.id === 'abdomen' ? 'Внутреннее кровоизлияние' : null,
-            });
-            if (seg.id === 'chest' && eff > 310 && !person.pneumothorax) {
-              person.pneumothorax = true;
-              person.pneumoSeverity = 0.25;
-              world.log(`#${person.id}: ПНЕВМОТОРАКС от удара "${prop.name}"!`);
-            }
-            if (seg.id === 'head' && eff > 260) {
-              if (eff > 680) {
-                person.brainDestroyed = true;
-                person.consciousness = 'dead';
-              } else if (person.consciousness === 'awake') {
-                person.consciousness = 'unconscious';
+            prop._crushTimer = 0.28;
+            person.pain += Math.min(70, eff * 0.14);
+
+            if (eff > 200) {
+              if (seg.limb && !seg.fractured) {
+                seg.fractured = true;
+                if (world.audio?.boneCrack) world.audio.boneCrack();
+              } else if (seg.id === 'chest' && !person.ribFracture) {
+                person.ribFracture = true;
+                if (world.audio?.boneCrack) world.audio.boneCrack();
               }
             }
-            if (world.spawnBlood) world.spawnBlood(mx, my, bleedType === 'arterial' ? 10 : 5, bleedType === 'arterial');
-            world.log(`#${person.id} [${seg.label}]: ${eff > 360 ? 'тяжёлое размозжение' : 'травма'} от "${prop.name}" (сила ${Math.round(eff)} Н).`);
-          }
-          prop.vy *= 0.45;
-          prop.vx *= 0.65;
-          break;
-        }
-      }
-    }
-  }
-}
 
-export function resolvePropCollisions(props, world) {
-  for (const p of props) {
-    p.onSupport = false;
-    p._supMinX = Infinity;
-    p._supMaxX = -Infinity;
-  }
-
-  // Sort bottom-up (largest y first) so ground supports stabilize upper floors cleanly
-  const ordered = [...props].sort((a, b) => b.y - a.y);
-
-  for (let iter = 0; iter < 4; iter++) {
-    for (const p of ordered) {
-      const ep = getPropHalfExtents(p);
-      if (p.y + ep.hh >= world.floorY - 1) {
-        p.y = world.floorY - ep.hh;
-        if (p.vy > 0) p.vy = 0;
-        p.vx *= 0.85;
-        p.onSupport = true;
-      }
-    }
-
-    for (let i = 0; i < ordered.length; i++) {
-      const bottom = ordered[i];
-      if (bottom.material === 'net') continue;
-      const eb = getPropHalfExtents(bottom);
-
-      for (let j = i + 1; j < ordered.length; j++) {
-        const top = ordered[j];
-        if (top.material === 'net') continue;
-        const et = getPropHalfExtents(top);
-
-        const dx = top.x - bottom.x;
-        const dy = top.y - bottom.y;
-        const ox = eb.hw + et.hw - Math.abs(dx);
-        const oy = eb.hh + et.hh - Math.abs(dy);
-        // Contact tolerance for registering multi-pillar support even after exact position snap
-        if (ox > 2 && dy < 0 && Math.abs((top.y + et.hh) - (bottom.y - eb.hh)) <= 3.0) {
-          top.onSupport = true;
-          top._supMinX = Math.min(top._supMinX, bottom.x - eb.hw);
-          top._supMaxX = Math.max(top._supMaxX, bottom.x + eb.hw);
-        }
-        if (ox > 0 && oy > 0) {
-          if (ox < oy && Math.abs(dy) < (eb.hh + et.hh) * 0.7) {
-            const sx = dx >= 0 ? 1 : -1;
-            const bottomFixed = bottom.onSupport || bottom.y + eb.hh >= world.floorY - 2;
-            if (bottomFixed) {
-              top.x += sx * ox;
-              top.vx = 0;
+            if (eff > 780 && seg.limb) {
+              severSegment(person, seg.id, world);
+              world.log(`#${person.id} [${seg.label}]: РАЗМОЗЖЕНИЕ/ОТРЫВ от "${prop.name}" (сила ${Math.round(eff)})!`);
             } else {
-              bottom.x -= sx * ox * 0.5;
-              top.x += sx * ox * 0.5;
-              const avgVx = (bottom.vx + top.vx) * 0.5;
-              bottom.vx = avgVx;
-              top.vx = avgVx;
+              const isTorsoOrHead = seg.id === 'chest' || seg.id === 'abdomen' || seg.id === 'head';
+              const bleedType = eff > 420 && seg.limb ? 'arterial' : isTorsoOrHead ? 'internal' : 'venous';
+              const bleedRateMl = Math.min(75, Math.max(14, Math.round(eff * 0.09)));
+              createWound(person, {
+                segId: seg.id,
+                t: 0.5,
+                title: `${eff > 360 ? 'Размозжение' : 'Тупая травма'} (${prop.name}, ${Math.round(eff)} Н)`,
+                channelType: eff > 360 ? 'размозжение' : 'тупая травма',
+                depthCm: +(Math.min(12, eff * 0.015)).toFixed(1),
+                bleedType,
+                bleedRateMl,
+                vesselHit: bleedType === 'arterial' ? 'Раздавленная артерия' : bleedType === 'internal' ? 'Разрыв внутренних сосудов' : 'Гематома / вены',
+                organHit: seg.id === 'chest' ? 'Ушиб лёгкого / рёбер' : seg.id === 'head' ? 'ЧМТ / сотрясение' : seg.id === 'abdomen' ? 'Внутреннее кровоизлияние' : null,
+              });
+              if (seg.id === 'chest' && eff > 310 && !person.pneumothorax) {
+                person.pneumothorax = true;
+                person.pneumoSeverity = 0.25;
+                world.log(`#${person.id}: ПНЕВМОТОРАКС от удара "${prop.name}"!`);
+              }
+              if (seg.id === 'head' && eff > 260) {
+                if (eff > 680) {
+                  person.brainDestroyed = true;
+                  person.consciousness = 'dead';
+                } else if (person.consciousness === 'awake') {
+                  person.consciousness = 'unconscious';
+                }
+              }
+              if (world.spawnBlood) world.spawnBlood(mx, my, bleedType === 'arterial' ? 10 : 5, bleedType === 'arterial');
+              world.log(`#${person.id} [${seg.label}]: ${eff > 360 ? 'тяжёлое размозжение' : 'травма'} от "${prop.name}" (сила ${Math.round(eff)} Н).`);
             }
-          } else if (dy <= 0) {
-            // top is above bottom: rest top cleanly on bottom without sinking bottom
-            if (top.vy > 230) {
-              const dmg = (top.vy - 180) * 0.75;
-              bottom.hp -= dmg;
-              top.hp -= dmg * 0.5;
-              if (world.spawnDust) world.spawnDust(top.x, bottom.y - eb.hh, 3);
-            }
-            top.y = bottom.y - eb.hh - et.hh;
-            if (top.vy > 0) top.vy = 0;
-            top.vx *= 0.85;
-            top.onSupport = true;
-            top._supMinX = Math.min(top._supMinX, bottom.x - eb.hw);
-            top._supMaxX = Math.max(top._supMaxX, bottom.x + eb.hw);
-          } else {
-            bottom.y = top.y - et.hh - eb.hh;
-            if (bottom.vy > 0) bottom.vy = 0;
-            bottom.vx *= 0.85;
-            bottom.onSupport = true;
-            bottom._supMinX = Math.min(bottom._supMinX, top.x - et.hw);
-            bottom._supMaxX = Math.max(bottom._supMaxX, top.x + et.hw);
+            Matter.Body.setVelocity(prop.body, {
+              x: prop.body.velocity.x * 0.65,
+              y: prop.body.velocity.y * 0.45,
+            });
+            break;
           }
-        }
-      }
-    }
-  }
-
-  // Realistic overhang tipping (only if center of mass is outside all supports below) + settling
-  for (const p of props) {
-    if (!p.onSupport) continue;
-    const isOverhanging = p._supMinX < Infinity && (p.x < p._supMinX - 8 || p.x > p._supMaxX + 8);
-    if (isOverhanging) {
-      const overhangDir = p.x < p._supMinX ? -1 : 1;
-      p.vrot = (p.vrot || 0) + overhangDir * 0.14;
-    } else if (Math.abs(p.vrot || 0) < 1.8) {
-      const snap = Math.round((p.angle || 0) / (Math.PI * 0.5)) * (Math.PI * 0.5);
-      const diff = snap - (p.angle || 0);
-      if (Math.abs(diff) < 0.38) {
-        p.angle = (p.angle || 0) + diff * 0.3;
-        p.vrot = (p.vrot || 0) * 0.5;
-        if (Math.abs(diff) < 0.025) {
-          p.angle = snap;
-          p.vrot = 0;
         }
       }
     }

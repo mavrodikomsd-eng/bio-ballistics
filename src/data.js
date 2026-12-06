@@ -214,6 +214,40 @@ export const WEAPONS = [
     desc: 'Кумулятивно-осколочная граната: сносит укрытия, броню и тела.'
   },
   {
+    id: 'rpg_thermobaric',
+    name: 'Шмель / РПГ (Термобар)',
+    tag: 'Термобар',
+    kind: 'launcher',
+    thermobaric: true,
+    cooldownMs: 1100,
+    desc: 'Объёмно-детонирующий боеприпас: огромная волна огня и баротравма даже за укрытием.'
+  },
+  {
+    id: 'javelin',
+    name: 'ПТУР «Джавелин» (Top-Attack)',
+    tag: 'ПТУР',
+    kind: 'launcher',
+    isJavelin: true,
+    cooldownMs: 1300,
+    desc: 'Уходит «горкой» вверх и бьёт вертикально сверху в крышу БТР, техники или укрытий.'
+  },
+  {
+    id: 'mortar_strike',
+    name: 'Миномёт 82-мм (Навесной огонь)',
+    tag: 'Миномёт',
+    kind: 'mortar',
+    cooldownMs: 950,
+    desc: 'Наведите курсор в любую точку (даже за 3-этажным зданием) — мина прилетит по высокой навесной дуге.'
+  },
+  {
+    id: 'antidrone_gun',
+    name: 'Антидрон-ружьё (РЭБ)',
+    tag: 'РЭБ-луч',
+    kind: 'ew_gun',
+    cooldownMs: 120,
+    desc: 'Направленный луч подавления (480px): глушит FPV, «Бабу-Ягу» и «Ланцет», роняя их на землю.'
+  },
+  {
     id: 'tripwire',
     name: 'Мина-растяжка (МОН / ПМН)',
     tag: 'Мина',
@@ -247,6 +281,15 @@ export const WEAPONS = [
     droneType: 'heavy_hex',
     cooldownMs: 900,
     desc: 'Крупный бронированный дрон, несёт 3 тяжёлых миномётных снаряда, сбрасывает серией.'
+  },
+  {
+    id: 'cluster_hex',
+    name: 'Гексакоптер (Кассетный сброс)',
+    tag: 'БПЛА Кассета',
+    kind: 'drone',
+    droneType: 'cluster_hex',
+    cooldownMs: 950,
+    desc: 'Сбрасывает кассетный контейнер, раскрывающийся в воздухе на 6 осколочных суббоеприпасов.'
   },
   {
     id: 'lancet',
@@ -437,6 +480,14 @@ export const ARMOR_ITEMS = [
     color: '#2f3e46',
     desc: 'Защита конечностей от осколков дронов, гранат и пистолетных пуль.'
   }
+];
+
+export const GEAR_PRESETS = [
+  { id: 'default', name: 'Экип: Базовый', clothing: 'hoodie', head: 'ssh68', torsoBlue: 'kevlar2', torsoRed: 'steel4', limbs: null, armorNeutral: false },
+  { id: 'civilian', name: 'Экип: Без брони', clothing: 'hoodie', head: null, torso: null, limbs: null, armorNeutral: false },
+  { id: 'light', name: 'Экип: Разведка (Кл. 3)', clothing: 'gorka', head: 'fast_ops', torso: 'kevlar2', limbs: null, armorNeutral: true },
+  { id: 'assault', name: 'Экип: Штурм (Ратник Кл. 5)', clothing: 'gorka', head: 'zsh12', torso: 'ratnik_6b45', limbs: 'limb_pads', armorNeutral: true },
+  { id: 'juggernaut', name: 'Экип: Топ (Форт Кл. 6)', clothing: 'gorka', head: 'zsh12', torso: 'juggernaut', limbs: 'limb_pads', armorNeutral: true },
 ];
 
 export const MED_ITEMS = [

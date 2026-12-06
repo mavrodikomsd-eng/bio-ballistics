@@ -2,6 +2,41 @@ import { WEAPONS } from './data.js';
 
 let nextWoundId = 1;
 
+function hasClearShot(world, x1, y1, x2, y2) {
+  if (!world.props) return true;
+  const steps = 8;
+  for (let s = 1; s < steps; s++) {
+    const t = s / steps;
+    const px = x1 + (x2 - x1) * t;
+    const py = y1 + (y2 - y1) * t;
+    for (const prp of world.props) {
+      if (prp.material === 'glass' || prp.material === 'net') continue;
+      if (Math.abs(px - prp.x) <= prp.w * 0.5 && Math.abs(py - prp.y) <= prp.h * 0.5) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+function findNearestCover(world, px, threatX) {
+  if (!world.props) return null;
+  let best = null;
+  let bestDist = 260;
+  const threatDir = Math.sign(threatX - px) || 1;
+  for (const prp of world.props) {
+    if (prp.material === 'glass' || prp.material === 'net' || prp.material === 'barrel' || prp.material === 'ammo') continue;
+    if (prp.h < 34 || prp.w > 170) continue; // sandbag, concrete block, gabion, steel shield, vehicle
+    const d = Math.abs(prp.x - px);
+    if (d < bestDist) {
+      bestDist = d;
+      // Stand behind cover relative to threat
+      best = prp.x - threatDir * (prp.w * 0.5 + 24);
+    }
+  }
+  return best;
+}
+
 export function createWound(person, {
   segId,
   t = 0.5,
@@ -455,7 +490,7 @@ export function stepCombatAI(person, allPeople, dt, world) {
   let bestDist = Infinity;
   for (const other of allPeople) {
     if (other.id === person.id || other.faction === 'neutral' || other.faction === person.faction) continue;
-    if (other.cardiacArrest || other.consciousness === 'dead') continue;
+    if (other.cardiacArrest || other.consciousness === 'dead' || other.inVehicleId != null) continue;
     const d = Math.hypot(other.pts.chest.x - person.pts.chest.x, other.pts.chest.y - person.pts.chest.y);
     if (d < bestDist) {
       bestDist = d;
@@ -502,11 +537,21 @@ export function stepCombatAI(person, allPeople, dt, world) {
   person.facing = targetX >= person.pts.chest.x ? 1 : -1;
   person.crouchCover = person.suppression > 0.4;
 
-  // Crawling if legs broken
+  // Crawling if legs broken or smart cover/positioning
+  const clearShot = hasClearShot(world, person.pts.chest.x, person.pts.chest.y, targetX, targetY);
+  const coverX = (person.suppression > 0.35 || person.aiReloadTimer > 0 || (targetDroneFirst && droneDist < 260))
+    ? findNearestCover(world, person.pts.chest.x, targetX)
+    : null;
+
   if (legsBroken) {
     person.walkDir = 0;
     person.crawlDir = targetDist < 220 ? -person.facing : 0;
     person.aiState = person.crawlDir !== 0 ? 'Отползает' : 'Стреляет лёжа';
+  } else if (coverX !== null && Math.abs(coverX - person.pts.chest.x) > 16) {
+    person.crawlDir = 0;
+    person.walkDir = coverX > person.pts.chest.x ? 1 : -1;
+    person.crouchCover = true;
+    person.aiState = 'Идёт в укрытие';
   } else if (targetDroneFirst) {
     person.crawlDir = 0;
     person.walkDir = droneDist < 170 ? -person.facing : 0;
@@ -515,9 +560,9 @@ export function stepCombatAI(person, allPeople, dt, world) {
     }
   } else {
     person.crawlDir = 0;
-    person.walkDir = bestDist > 260 ? person.facing : bestDist < 105 ? -person.facing : 0;
+    person.walkDir = !clearShot ? person.facing * 0.7 : bestDist > 300 ? person.facing : bestDist < 110 ? -person.facing : 0;
     if (!person.aiState.startsWith('Самопомощь') && !person.aiState.startsWith('Ошибка')) {
-      person.aiState = person.crouchCover ? 'Укрылся (подавлен)' : `Бой -> #${enemy.id}`;
+      person.aiState = person.crouchCover ? 'В укрытии (подавлен)' : !clearShot ? 'Ищет прострел' : `Бой -> #${enemy.id}`;
     }
   }
 
@@ -533,7 +578,7 @@ export function stepCombatAI(person, allPeople, dt, world) {
   person.pts.handR.y += (shoulder.y + Math.sin(angle) * 48 - person.pts.handR.y) * 0.38;
 
   person.aiFireCooldown -= dt;
-  if (person.aiFireCooldown <= 0) {
+  if (person.aiFireCooldown <= 0 && clearShot) {
     if (person.aiAmmo <= 0) {
       person.aiReloadTimer = weapon?.reloadSec || 1.6;
       if (world.spawnMag) world.spawnMag(person.pts.handR.x, person.pts.handR.y);
