@@ -230,6 +230,21 @@ export const PROP_TEMPLATES = [
     desc: 'Полноразмерный БТР-80 (выше роста бойца): держит автоматы, пробивается .50 BMG / РПГ / FPV.'
   },
   {
+    id: 'tank_t72',
+    name: 'Танк Т-72Б3 (ДЗ + КАЗ)',
+    tag: 'Танк Кл. 6',
+    w: 740,
+    h: 255,
+    hp: 6500,
+    material: 'vehicle',
+    vehicleType: 'tank',
+    eraBlocks: 6,
+    penetrationCost: 9.0,
+    energyMult: 0.12,
+    color: '#2e382c',
+    desc: 'Тяжёлый танк: 125-мм ОФС пушка, блоки динамической защиты (ДЗ) и КАЗ «Арена» против FPV/ПТУР.'
+  },
+  {
     id: 'zu23',
     name: 'Зенитка ЗУ-23-2 (ПВО)',
     tag: 'ПВО-ЗУ',
@@ -257,11 +272,24 @@ export const PROP_TEMPLATES = [
     desc: 'Автономный миномётный расчёт: ведёт навесной огонь по врагам поверх крыш и укрытий.'
   },
   {
+    id: 'ags17',
+    name: 'АГС-17 «Пламя» (Автогранатомёт)',
+    tag: 'АГС-17',
+    w: 72,
+    h: 58,
+    hp: 420,
+    material: 'artillery',
+    penetrationCost: 2.4,
+    energyMult: 0.45,
+    color: '#364134',
+    desc: 'Станковый 30-мм гранатомёт: засыпает врагов очередями по 3 гранаты ВОГ-17.'
+  },
+  {
     id: 'steel_beam',
     name: 'Стальная балка / Ферма',
     tag: 'Стройка',
-    w: 210,
-    h: 18,
+    w: 192,
+    h: 22,
     hp: 1450,
     material: 'steel',
     isStructural: true,
@@ -302,9 +330,9 @@ export const PROP_TEMPLATES = [
     id: 'roof_metal',
     name: 'Профнастил (Крыша)',
     tag: 'Стройка',
-    w: 194,
-    h: 14,
-    hp: 290,
+    w: 192,
+    h: 22,
+    hp: 340,
     material: 'steel',
     isStructural: true,
     penetrationCost: 2.2,
@@ -324,7 +352,35 @@ export const PROP_TEMPLATES = [
     penetrationCost: 1.8,
     energyMult: 0.5,
     color: '#784e2a',
-    desc: 'Деревянный строительный настил для мостиков, переходов и баррикад.'
+    desc: 'Деревянный строительный настил для мостиков, переходов и баррикад (ИИ поднимается на этажи).'
+  },
+  {
+    id: 'stamp_house2',
+    name: 'Штамп: Дом 2 этажа',
+    tag: 'Штамп',
+    w: 220,
+    h: 280,
+    hp: 1000,
+    material: 'concrete',
+    isStamp: true,
+    penetrationCost: 4.0,
+    energyMult: 0.3,
+    color: '#475569',
+    desc: 'Готовый 2-этажный дом с окнами, лестницей и мешками на крыше (спавн одним кликом [E]).'
+  },
+  {
+    id: 'stamp_bunker',
+    name: 'Штамп: Бетонный ДОТ',
+    tag: 'Штамп',
+    w: 200,
+    h: 145,
+    hp: 1600,
+    material: 'concrete',
+    isStamp: true,
+    penetrationCost: 5.0,
+    energyMult: 0.25,
+    color: '#334155',
+    desc: 'Укреплённый бетонный ДОТ с амбразурой, мешками с песком и ящиком БК (спавн [E]).'
   }
 ];
 
@@ -480,15 +536,24 @@ export const MAP_PRESETS = [
   },
   {
     id: 'mega_city',
-    name: 'Мега-здание 5 этажей (5000px)',
-    width: 5000,
-    height: 1450,
-    floorY: 1350,
+    name: 'Мегаполис 5 этажей / Фронт (8000px)',
+    width: 8000,
+    height: 1650,
+    floorY: 1550,
     build(floorY) {
       const list = [];
-      // Massive 5-story, 3-bay building at center (x = 2500)
+      // Left Blue sector: bunker, BTR-80, ZU-23 AA on solid ground, EW jammer
+      list.push({ tpl: 'concrete_pillar', x: 1020, y: floorY - 72 });
+      list.push({ tpl: 'concrete_pillar', x: 1172, y: floorY - 72 });
+      list.push({ tpl: 'roof_slab', x: 1096, y: floorY - 155 });
+      list.push({ tpl: 'sandbag_wall', x: 1096, y: floorY - 22 });
+      list.push({ tpl: 'btr80', x: 1680, y: floorY - 123 });
+      list.push({ tpl: 'zu23', x: 2260, y: floorY - 54 });
+      list.push({ tpl: 'ew_jammer', x: 2620, y: floorY - 26 });
+
+      // Massive 5-story, 3-bay building at center (x = 3900)
       const bayW = 196;
-      const startX = 2500 - bayW;
+      const startX = 3900 - bayW;
       let baseY = floorY;
       for (let f = 0; f < 5; f++) {
         for (let b = 0; b < 3; b++) {
@@ -496,23 +561,27 @@ export const MAP_PRESETS = [
           const pillarTpl = f >= 3 ? 'brick_pillar' : (b === 1 ? 'concrete_panel' : 'concrete_pillar');
           list.push({ tpl: pillarTpl, x: bx - 80, y: baseY - 72 });
           list.push({ tpl: pillarTpl, x: bx + 80, y: baseY - 72 });
-          if (f < 4) list.push({ tpl: 'glass_pane', x: bx - 54, y: baseY - 37 });
-          if (f === 0 && b === 1) list.push({ tpl: 'ammo_crate', x: bx, y: baseY - 16 });
-          else if (f === 2 && b === 0) list.push({ tpl: 'fuel_barrel', x: bx + 10, y: baseY - 27 });
-          else if (f % 2 === 1) list.push({ tpl: 'sandbag_wall', x: bx + 8, y: baseY - 22 });
-          else list.push({ tpl: 'wood_crate', x: bx, y: baseY - 22 });
+          if (f < 4) list.push({ tpl: 'glass_pane', x: bx - 56, y: baseY - 37 });
+          if (f === 0 && b === 1) list.push({ tpl: 'ammo_crate', x: bx + 18, y: baseY - 16 });
+          else if (f === 2 && b === 0) list.push({ tpl: 'fuel_barrel', x: bx + 20, y: baseY - 27 });
+          else if (f % 2 === 1) list.push({ tpl: 'sandbag_wall', x: bx + 18, y: baseY - 22 });
+          else list.push({ tpl: 'wood_crate', x: bx + 18, y: baseY - 22 });
           const slabTpl = f === 4 ? 'roof_metal' : (f === 2 ? 'steel_beam' : 'roof_slab');
           list.push({ tpl: slabTpl, x: bx, y: baseY - 155 });
         }
         baseY -= 166;
       }
-      // Rooftop defenses & surrounding street objects
+      // Light rooftop cover & side stair ramp
       list.push({ tpl: 'sandbag_wall', x: startX - 20, y: baseY - 22 });
-      list.push({ tpl: 'zu23', x: 2500, y: baseY - 54 });
+      list.push({ tpl: 'ammo_crate', x: 3900, y: baseY - 16 });
       list.push({ tpl: 'sandbag_wall', x: startX + bayW * 2 + 20, y: baseY - 22 });
-      list.push({ tpl: 'btr80', x: 1680, y: floorY - 123 });
-      list.push({ tpl: 'mog_pickup', x: 3320, y: floorY - 95 });
-      list.push({ tpl: 'ew_jammer', x: 2040, y: floorY - 26 });
+      list.push({ tpl: 'stair_ramp', x: startX - 180, y: floorY - 12 });
+
+      // Right sector: Ammo Hangar, T-72B3 MBT, MOG pickup & 82mm mortar
+      list.push(...buildAmmoHangar(5350, floorY));
+      list.push({ tpl: 'tank_t72', x: 6280, y: floorY - 128 });
+      list.push({ tpl: 'mog_pickup', x: 6960, y: floorY - 95 });
+      list.push({ tpl: 'mortar_82', x: 7340, y: floorY - 36 });
       return list;
     }
   }
@@ -562,7 +631,7 @@ export function weldBuildingProps(world) {
   if (!world.matterEngine || !world.props) return;
   if (!world.welds) world.welds = [];
   const structProps = world.props.filter(
-    (p) => p.body && (p.isStructural || p.id === 'concrete_pillar' || p.id === 'roof_slab' || p.material === 'concrete' || p.material === 'steel')
+    (p) => p.body && (p.isStructural || p.id === 'concrete_pillar' || p.id === 'roof_slab' || p.material === 'concrete' || p.material === 'steel' || p.material === 'brick')
   );
   for (let i = 0; i < structProps.length; i++) {
     for (let j = i + 1; j < structProps.length; j++) {
@@ -576,25 +645,36 @@ export function weldBuildingProps(world) {
       const ox = (a.w + b.w) * 0.5 - Math.abs(a.x - b.x);
       const oy = (a.h + b.h) * 0.5 - Math.abs(a.y - b.y);
       if (ox > 4 && oy > -6 && oy < 18) {
-        const contactX = (Math.max(a.x - a.w * 0.5, b.x - b.w * 0.5) + Math.min(a.x + a.w * 0.5, b.x + b.w * 0.5)) * 0.5;
+        const leftX = Math.max(a.x - a.w * 0.5, b.x - b.w * 0.5);
+        const rightX = Math.min(a.x + a.w * 0.5, b.x + b.w * 0.5);
+        const midX = (leftX + rightX) * 0.5;
+        const span = Math.min(10, Math.max(0, (rightX - leftX) * 0.3));
         const contactY = a.y < b.y ? (a.y + a.h * 0.5) : (b.y + b.h * 0.5);
-        const c = Matter.Constraint.create({
-          bodyA: a.body,
-          bodyB: b.body,
-          pointA: { x: contactX - a.x, y: contactY - a.y },
-          pointB: { x: contactX - b.x, y: contactY - b.y },
-          stiffness: 0.88,
-          damping: 0.18,
-          length: 0,
-        });
-        Matter.Composite.add(world.matterEngine.world, c);
-        world.welds.push({
-          constraint: c,
-          propA: a,
-          propB: b,
-          breakForce: 28,
-        });
+        const xs = span >= 3 ? [midX - span, midX + span] : [midX];
+        for (const cx of xs) {
+          const c = Matter.Constraint.create({
+            bodyA: a.body,
+            bodyB: b.body,
+            pointA: { x: cx - a.x, y: contactY - a.y },
+            pointB: { x: cx - b.x, y: contactY - b.y },
+            stiffness: 0.98,
+            damping: 0.25,
+            length: 0,
+          });
+          Matter.Composite.add(world.matterEngine.world, c);
+          world.welds.push({
+            constraint: c,
+            propA: a,
+            propB: b,
+            breakForce: 28,
+          });
+        }
       }
+    }
+  }
+  for (const p of world.props) {
+    if (p.body && (p.isStructural || p.material === 'glass' || p.material === 'concrete' || p.material === 'brick' || p.material === 'wood' || p.material === 'sandbag' || p.material === 'barrel' || p.material === 'ammo')) {
+      Matter.Sleeping.set(p.body, true);
     }
   }
 }
@@ -622,6 +702,7 @@ export function createProp(templateId, x, y, world = null) {
     density: getPropDensity(tpl.material),
     friction: 0.85,
     frictionStatic: 1.0,
+    slop: 0.005,
     frictionAir: 0.012,
     restitution: tpl.material === 'wood' || tpl.material === 'barrel' ? 0.12 : 0.03,
     isStatic: isNet,
@@ -639,6 +720,9 @@ export function createProp(templateId, x, y, world = null) {
     angle: 0,
     vrot: 0,
     maxHp: tpl.hp,
+    eraBlocks: tpl.eraBlocks || 0,
+    maxEraBlocks: tpl.eraBlocks || 0,
+    apsCd: 0,
     body,
     _prevVy: 0,
   };
@@ -649,6 +733,35 @@ export function createProp(templateId, x, y, world = null) {
     Matter.Composite.add(world.matterEngine.world, body);
   }
   return prop;
+}
+
+export function spawnBuildingStamp(stampId, x, y, world) {
+  const floorY = world?.floorY || 1000;
+  const baseY = Math.min(floorY, Math.max(240, y + 60));
+  let items = [];
+  if (stampId === 'stamp_house2') {
+    items = buildBuilding(x, baseY, 2, 1);
+    items.push({ tpl: 'stair_ramp', x: x - 140, y: baseY - 12 });
+  } else if (stampId === 'stamp_bunker') {
+    items = [
+      { tpl: 'concrete_pillar', x: x - 76, y: baseY - 72 },
+      { tpl: 'concrete_pillar', x: x + 76, y: baseY - 72 },
+      { tpl: 'roof_slab', x: x, y: baseY - 155 },
+      { tpl: 'sandbag_wall', x: x - 35, y: baseY - 22 },
+      { tpl: 'sandbag_wall', x: x + 35, y: baseY - 22 },
+      { tpl: 'ammo_crate', x: x, y: baseY - 56 },
+    ];
+  }
+  const created = [];
+  for (const it of items) {
+    const p = createProp(it.tpl, it.x, it.y, world);
+    if (p) {
+      world.props.push(p);
+      created.push(p);
+    }
+  }
+  if (created.length > 0) weldBuildingProps(world);
+  return created;
 }
 
 export function removePropBody(prop, world) {
@@ -765,7 +878,7 @@ export function stepPropsPhysics(world, dt) {
   }
 
   for (const prop of world.props) {
-    if (!prop.body) continue;
+    if (!prop.body || prop.body.isSleeping) continue;
     const prevVy = prop._prevVy || 0;
     prop.x = prop.body.position.x;
     prop.y = prop.body.position.y;

@@ -15,6 +15,11 @@ function hasClearShot(world, x1, y1, x2, y2) {
         return false;
       }
     }
+    if (world.smokes) {
+      for (const sm of world.smokes) {
+        if (Math.hypot(px - sm.x, py - sm.y) <= sm.r) return false;
+      }
+    }
   }
   return true;
 }
@@ -520,12 +525,37 @@ export function stepCombatAI(person, allPeople, dt, world) {
   const targetDroneFirst = threatDrone && (!enemy || droneDist < Math.min(900, bestDist * 1.25));
 
   if (!enemy && !targetDroneFirst) {
-    person.walkDir = 0;
     person.crawlDir = 0;
     person.crouchCover = false;
     person.aimAngle = person.facing > 0 ? 0.15 : Math.PI - 0.15;
+    if (person.faction === 'blue' && world.blueOrder === 'mount' && world.props) {
+      let veh = null;
+      let vd = 900;
+      for (const prp of world.props) {
+        if (prp.material === 'vehicle' && prp.vehicleType !== 'zu23' && prp.hp > 0 && (prp.occupantIds?.length || 0) < 2) {
+          const d = Math.abs(prp.x - person.pts.chest.x);
+          if (d < vd) { vd = d; veh = prp; }
+        }
+      }
+      if (veh) {
+        if (vd < 70) {
+          if (!veh.occupantIds) veh.occupantIds = [];
+          veh.occupantIds.push(person.id);
+          person.inVehicleId = veh.id;
+          person.walkDir = 0;
+          person.aiState = 'В технике';
+          world.log(`Боец #${person.id} сел в ${veh.name}.`);
+          return;
+        }
+        person.walkDir = veh.x >= person.pts.chest.x ? 1 : -1;
+        person.facing = person.walkDir;
+        person.aiState = 'К технике';
+        return;
+      }
+    }
+    person.walkDir = (person.faction === 'blue' && world.blueOrder === 'assault') ? 1 : 0;
     if (!person.aiState.startsWith('Самопомощь') && !person.aiState.startsWith('Ошибка')) {
-      person.aiState = 'Патруль';
+      person.aiState = person.walkDir !== 0 ? 'Марш-штурм' : 'Патруль';
     }
     return;
   }
@@ -560,9 +590,29 @@ export function stepCombatAI(person, allPeople, dt, world) {
     }
   } else {
     person.crawlDir = 0;
-    person.walkDir = !clearShot ? person.facing * 0.7 : bestDist > 300 ? person.facing : bestDist < 110 ? -person.facing : 0;
-    if (!person.aiState.startsWith('Самопомощь') && !person.aiState.startsWith('Ошибка')) {
-      person.aiState = person.crouchCover ? 'В укрытии (подавлен)' : !clearShot ? 'Ищет прострел' : `Бой -> #${enemy.id}`;
+    let stairTargetX = null;
+    if (enemy && enemy.pts.chest.y < person.pts.chest.y - 75 && world.props) {
+      let bestStairDist = 360;
+      for (const prp of world.props) {
+        if (prp.id !== 'stair_ramp') continue;
+        const d = Math.hypot(prp.x - person.pts.chest.x, prp.y - person.pts.chest.y);
+        if (d < bestStairDist) {
+          bestStairDist = d;
+          stairTargetX = prp.x + prp.w * 0.42;
+        }
+      }
+    }
+    if (person.faction === 'blue' && world.blueOrder === 'hold') {
+      person.walkDir = 0;
+      person.aiState = 'Оборона позиции';
+    } else if (stairTargetX !== null && Math.abs(stairTargetX - person.pts.chest.x) > 12) {
+      person.walkDir = stairTargetX > person.pts.chest.x ? 1 : -1;
+      person.aiState = 'Штурм по лестнице';
+    } else {
+      person.walkDir = !clearShot ? person.facing * 0.7 : bestDist > 300 ? person.facing : bestDist < 110 ? -person.facing : 0;
+      if (!person.aiState.startsWith('Самопомощь') && !person.aiState.startsWith('Ошибка')) {
+        person.aiState = person.crouchCover ? 'В укрытии (подавлен)' : !clearShot ? 'Ищет прострел' : `Бой -> #${enemy.id}`;
+      }
     }
   }
 

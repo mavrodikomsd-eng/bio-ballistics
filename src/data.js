@@ -206,6 +206,14 @@ export const WEAPONS = [
     desc: 'Разбивается при ударе, разливая огонь по полу и поджигая цели.'
   },
   {
+    id: 'smoke_grenade',
+    name: 'Дымовая граната (РДГ-2)',
+    tag: 'Дым',
+    kind: 'smoke',
+    cooldownMs: 750,
+    desc: 'Создаёт плотную дымовую завесу: слепит вражеский ИИ и БПЛА.'
+  },
+  {
     id: 'rpg',
     name: 'Реактивный гранатомёт (РПГ)',
     tag: 'РПГ',
@@ -230,6 +238,15 @@ export const WEAPONS = [
     isJavelin: true,
     cooldownMs: 1300,
     desc: 'Уходит «горкой» вверх и бьёт вертикально сверху в крышу БТР, техники или укрытий.'
+  },
+  {
+    id: 'pzrk_igla',
+    name: 'ПЗРК «Игла» (ПВО)',
+    tag: 'ПЗРК',
+    kind: 'launcher',
+    isManpads: true,
+    cooldownMs: 1200,
+    desc: 'Самонаводящаяся ракета «земля-воздух» с ИК-ГСН: сбивает вертолёт Ми-24 и БПЛА.'
   },
   {
     id: 'mortar_strike',
@@ -263,6 +280,15 @@ export const WEAPONS = [
     droneType: 'fpv_kamikaze',
     cooldownMs: 650,
     desc: 'Быстрый маневренный FPV-дрон с кумулятивно-осколочным зарядом. Можно вести вручную или в автопилоте.'
+  },
+  {
+    id: 'fpv_fiber',
+    name: 'FPV-дрон (Оптоволокно)',
+    tag: 'БПЛА Нить',
+    kind: 'drone',
+    droneType: 'fpv_fiber',
+    cooldownMs: 700,
+    desc: 'Дрон на оптоволоконном кабеле: полный иммунитет к РЭБ-станциям и антидрон-ружьям.'
   },
   {
     id: 'fpv_vog',

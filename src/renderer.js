@@ -1,44 +1,4 @@
-let _patternsCache = null;
-function getTextures(ctx) {
-  if (_patternsCache) return _patternsCache;
-  const makePattern = (w, h, drawFn) => {
-    const c = document.createElement('canvas');
-    c.width = w;
-    c.height = h;
-    drawFn(c.getContext('2d'), w, h);
-    return ctx.createPattern(c, 'repeat');
-  };
-  const concrete = makePattern(32, 32, (p, w, h) => {
-    p.fillStyle = '#4f5660';
-    p.fillRect(0, 0, w, h);
-    for (let i = 0; i < 24; i++) {
-      p.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.09)';
-      p.fillRect((i * 7) % w, (i * 11) % h, 2, 2);
-    }
-  });
-  const wood = makePattern(32, 32, (p, w, h) => {
-    p.fillStyle = '#784e2a';
-    p.fillRect(0, 0, w, h);
-    p.strokeStyle = 'rgba(30, 15, 5, 0.22)';
-    p.lineWidth = 1;
-    for (let y = 4; y < h; y += 6) {
-      p.beginPath(); p.moveTo(0, y); p.lineTo(w, y + ((y % 12) ? 1 : -1)); p.stroke();
-    }
-  });
-  const brick = makePattern(24, 16, (p, w, h) => {
-    p.fillStyle = '#7c3a2d';
-    p.fillRect(0, 0, w, h);
-    p.strokeStyle = 'rgba(203, 213, 225, 0.25)';
-    p.lineWidth = 1;
-    p.beginPath();
-    p.moveTo(0, 8); p.lineTo(w, 8);
-    p.moveTo(0, 0); p.lineTo(0, 8);
-    p.moveTo(12, 8); p.lineTo(12, 16);
-    p.stroke();
-  });
-  _patternsCache = { concrete, wood, brick };
-  return _patternsCache;
-}
+import { getTextures } from './textures.js';
 
 export function renderWorld(ctx, world) {
   const textures = getTextures(ctx);
@@ -46,9 +6,37 @@ export function renderWorld(ctx, world) {
   const vw = world.viewWidth || width;
   const vh = world.viewHeight || world.height;
 
-  // Background (outside camera transform)
-  ctx.fillStyle = xrayMode ? '#04080f' : '#0a0d12';
-  ctx.fillRect(0, 0, vw, vh);
+  // Background & parallax skyline (outside camera transform)
+  if (world.thermalMode) {
+    ctx.fillStyle = '#040a1a';
+    ctx.fillRect(0, 0, vw, vh);
+  } else if (xrayMode) {
+    ctx.fillStyle = '#04080f';
+    ctx.fillRect(0, 0, vw, vh);
+  } else {
+    const sky = ctx.createLinearGradient(0, 0, 0, vh);
+    if (world.nightMode) {
+      sky.addColorStop(0, '#020510');
+      sky.addColorStop(1, '#081024');
+    } else {
+      sky.addColorStop(0, '#080d16');
+      sky.addColorStop(1, '#121a28');
+    }
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, vw, vh);
+
+    // Distant parallax industrial / city silhouette
+    const pxOffset = (camera.x * 0.18) % 420;
+    const horizonY = Math.max(vh * 0.45, Math.min(vh * 0.92, floorY * camera.zoom + camera.y));
+    ctx.fillStyle = world.nightMode ? 'rgba(6, 10, 22, 0.85)' : 'rgba(15, 23, 42, 0.55)';
+    for (let sx = pxOffset - 420; sx < vw + 420; sx += 140) {
+      const idx = Math.abs(Math.round((sx - pxOffset) / 140));
+      const bh = 38 + ((idx * 53) % 85);
+      const bw = 62 + ((idx * 31) % 46);
+      ctx.fillRect(sx, horizonY - bh, bw, bh + vh);
+      if (idx % 3 === 0) ctx.fillRect(sx + bw * 0.45, horizonY - bh - 26, 7, 26);
+    }
+  }
 
   ctx.save();
   const shakeX = world.cameraShake ? (Math.random() - 0.5) * world.cameraShake : 0;
@@ -93,7 +81,7 @@ export function renderWorld(ctx, world) {
   ctx.stroke();
 
   // Floor
-  ctx.fillStyle = '#11161f';
+  ctx.fillStyle = textures.asphalt || '#11161f';
   ctx.fillRect(-400, floorY, width + 800, 500);
   ctx.strokeStyle = '#2d3748';
   ctx.lineWidth = 2 / camera.zoom;
@@ -197,6 +185,14 @@ export function renderWorld(ctx, world) {
         }
       }
 
+      if (d.spec.fiberOptic && d.spawnX != null) {
+        ctx.strokeStyle = 'rgba(253, 224, 71, 0.35)';
+        ctx.lineWidth = 1.1 / world.camera.zoom;
+        ctx.beginPath();
+        ctx.moveTo(d.spawnX, d.spawnY);
+        ctx.quadraticCurveTo((d.spawnX + d.x) * 0.5, Math.max(d.spawnY, d.y) + 45, d.x, d.y);
+        ctx.stroke();
+      }
       ctx.save();
       ctx.translate(d.x, d.y);
       ctx.rotate(d.angle);
@@ -416,7 +412,61 @@ export function renderWorld(ctx, world) {
       ctx.beginPath(); ctx.arc(0, -prop.h * 0.5, 5, 0, Math.PI * 2); ctx.fill();
     } else if (prop.material === 'vehicle') {
       const dmgPct = prop.hp / prop.maxHp;
-      if (prop.vehicleType === 'btr') {
+      if (prop.vehicleType === 'tank') {
+        // Full-Scale T-72B3 MBT (740x255) with ERA bricks & Arena APS
+        ctx.fillStyle = prop.color;
+        ctx.strokeStyle = '#18181b';
+        ctx.lineWidth = 2.8;
+        ctx.beginPath();
+        ctx.moveTo(-345, 22);
+        ctx.lineTo(-320, -48);
+        ctx.lineTo(295, -48);
+        ctx.lineTo(356, 6);
+        ctx.lineTo(336, 48);
+        ctx.lineTo(-332, 48);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        // Armored side skirts & tracks with 6 road wheels
+        ctx.fillStyle = '#1f2937';
+        ctx.fillRect(-325, 34, 650, 22);
+        for (let wx = -275; wx <= 275; wx += 110) {
+          ctx.fillStyle = '#111827';
+          ctx.beginPath(); ctx.arc(wx, 76, 44, 0, Math.PI * 2); ctx.fill();
+          ctx.strokeStyle = '#334155'; ctx.lineWidth = 3; ctx.stroke();
+          ctx.fillStyle = '#374151';
+          ctx.beginPath(); ctx.arc(wx, 76, 17, 0, Math.PI * 2); ctx.fill();
+        }
+        // Cast turret + 125mm smoothbore gun + APS pods
+        ctx.fillStyle = '#252e23';
+        ctx.strokeStyle = '#18181b';
+        ctx.beginPath();
+        ctx.moveTo(-125, -48); ctx.lineTo(-78, -118); ctx.lineTo(92, -118); ctx.lineTo(135, -48);
+        ctx.closePath(); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = '#1f2937';
+        ctx.fillRect(118, -92, 245, 13);
+        ctx.fillRect(215, -96, 36, 21);
+        ctx.fillStyle = prop.apsCd <= 0 ? '#22c55e' : '#ef4444';
+        ctx.fillRect(-95, -126, 22, 10);
+        // Kontakt-5 ERA bricks along hull & turret front
+        const eraLeft = prop.eraBlocks || 0;
+        for (let eb = 0; eb < eraLeft; eb++) {
+          ctx.fillStyle = '#3f4d3b';
+          ctx.strokeStyle = '#0f172a';
+          ctx.lineWidth = 1.5;
+          const ex = eb < 4 ? (140 + eb * 44) : (68 + (eb - 4) * 34);
+          const ey = eb < 4 ? -42 : -106;
+          ctx.fillRect(ex, ey, 36, 16);
+          ctx.strokeRect(ex, ey, 36, 16);
+        }
+        if (prop.occupantIds?.length > 0) {
+          ctx.fillStyle = '#38bdf8';
+          ctx.font = '700 12px monospace';
+          ctx.textAlign = 'center';
+          ctx.fillText(`ЭКИПАЖ [A/D ЛКМ] ДЗ:${eraLeft}`, 0, -138);
+        }
+      } else if (prop.vehicleType === 'btr') {
         // Detailed Full-Scale BTR-80 (680x245) — taller & much longer than a soldier
         ctx.fillStyle = prop.color;
         ctx.strokeStyle = '#18181b';
@@ -571,24 +621,42 @@ export function renderWorld(ctx, world) {
         ctx.fillRect(-35, -prop.h * 0.5 - 12, 70 * Math.max(0, dmgPct), 4);
       }
     } else if (prop.material === 'artillery') {
-      // 82mm Mortar position
-      ctx.fillStyle = '#1e293b';
-      ctx.fillRect(-32, prop.h * 0.5 - 10, 64, 10); // baseplate
-      const aim = prop.turretAngle ?? -1.15;
-      ctx.strokeStyle = '#64748b';
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.moveTo(14, prop.h * 0.5 - 8);
-      ctx.lineTo(2, -10);
-      ctx.stroke(); // bipod
-      ctx.save();
-      ctx.translate(-12, prop.h * 0.5 - 10);
-      ctx.rotate(aim);
-      ctx.fillStyle = '#334155';
-      ctx.fillRect(0, -5, 58, 10); // mortar tube
-      ctx.fillStyle = '#0f172a';
-      ctx.fillRect(54, -6, 6, 12);
-      ctx.restore();
+      if (prop.id === 'ags17') {
+        ctx.strokeStyle = '#475569';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.moveTo(-22, prop.h * 0.5); ctx.lineTo(0, 0); ctx.lineTo(22, prop.h * 0.5);
+        ctx.stroke();
+        const aim = prop.turretAngle ?? -0.25;
+        ctx.save();
+        ctx.translate(0, -4);
+        ctx.rotate(aim);
+        ctx.fillStyle = '#364134';
+        ctx.fillRect(-16, -8, 36, 14);
+        ctx.fillStyle = '#1e293b';
+        ctx.fillRect(18, -4, 24, 6);
+        ctx.fillStyle = '#784e2a';
+        ctx.fillRect(-10, 4, 16, 12);
+        ctx.restore();
+      } else {
+        ctx.fillStyle = '#1e293b';
+        ctx.fillRect(-32, prop.h * 0.5 - 10, 64, 10);
+        const aim = prop.turretAngle ?? -1.15;
+        ctx.strokeStyle = '#64748b';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(14, prop.h * 0.5 - 8);
+        ctx.lineTo(2, -10);
+        ctx.stroke();
+        ctx.save();
+        ctx.translate(-12, prop.h * 0.5 - 10);
+        ctx.rotate(aim);
+        ctx.fillStyle = '#334155';
+        ctx.fillRect(0, -5, 58, 10);
+        ctx.fillStyle = '#0f172a';
+        ctx.fillRect(54, -6, 6, 12);
+        ctx.restore();
+      }
     } else {
       ctx.fillStyle = prop.material === 'concrete' && prop.name.includes('Кирпич')
         ? textures.brick
@@ -631,10 +699,14 @@ export function renderWorld(ctx, world) {
             ctx.stroke();
           }
         } else if (prop.w > 120) {
-          // Concrete roof slab: lifting rings + exposed rebar ends + panel seams
+          // Concrete roof slab: lifting rings + exposed rebar ends + ceiling lamp
           ctx.fillStyle = '#334155';
           for (let sx = -prop.w * 0.35; sx <= prop.w * 0.35; sx += prop.w * 0.35) {
             ctx.fillRect(sx - 2, -prop.h * 0.5 + 2, 4, prop.h - 4);
+          }
+          if (prop.hp > prop.maxHp * 0.45) {
+            ctx.fillStyle = '#fef08a';
+            ctx.fillRect(-10, prop.h * 0.5, 20, 4);
           }
           ctx.strokeStyle = '#94a3b8';
           ctx.lineWidth = 1.2;
@@ -705,7 +777,7 @@ export function renderWorld(ctx, world) {
       ctx.lineTo(prop.w * 0.12, -prop.h * 0.22);
       ctx.stroke();
     }
-    if (prop.bulletHoles) {
+    if (prop.bulletHoles && camera.zoom >= 0.42) {
       ctx.fillStyle = 'rgba(10, 12, 16, 0.78)';
       for (const h of prop.bulletHoles) {
         ctx.beginPath();
@@ -805,23 +877,25 @@ export function renderWorld(ctx, world) {
   }
 
   // Brass shell casings
-  for (const c of world.casings) {
-    ctx.save();
-    ctx.translate(c.x, c.y);
-    ctx.rotate(c.rot);
-    ctx.fillStyle = c.red ? '#dc2626' : '#d4a338';
-    ctx.fillRect(-3, -1.2, 6, 2.4);
-    ctx.restore();
-  }
+  if (camera.zoom >= 0.42) {
+    for (const c of world.casings) {
+      ctx.save();
+      ctx.translate(c.x, c.y);
+      ctx.rotate(c.rot);
+      ctx.fillStyle = c.red ? '#dc2626' : '#d4a338';
+      ctx.fillRect(-3, -1.2, 6, 2.4);
+      ctx.restore();
+    }
 
-  // Falling empty magazines
-  for (const m of world.mags) {
-    ctx.save();
-    ctx.translate(m.x, m.y);
-    ctx.rotate(m.rot);
-    ctx.fillStyle = '#5c2614';
-    ctx.fillRect(-3, -6, 6, 12);
-    ctx.restore();
+    // Falling empty magazines
+    for (const m of world.mags) {
+      ctx.save();
+      ctx.translate(m.x, m.y);
+      ctx.rotate(m.rot);
+      ctx.fillStyle = '#5c2614';
+      ctx.fillRect(-3, -6, 6, 12);
+      ctx.restore();
+    }
   }
 
   // Multi-stage Explosion Fireballs, Core Flash & Shockwave Rings
@@ -893,6 +967,171 @@ export function renderWorld(ctx, world) {
     ctx.fillStyle = '#fbbf24';
     ctx.textAlign = 'center';
     ctx.fillText('ПАУЗА [P]', 70, 69);
+    ctx.restore();
+  }
+
+  // Dense Smoke Screens, Attack Helicopters & Thermal Overlay
+  ctx.save();
+  ctx.translate(camera.x + shakeX, camera.y + shakeY);
+  ctx.scale(camera.zoom, camera.zoom);
+
+  if (world.smokes) {
+    for (const sm of world.smokes) {
+      const alpha = Math.min(0.84, (sm.life / sm.maxLife) * 1.35);
+      const grad = ctx.createRadialGradient(sm.x, sm.y, sm.r * 0.12, sm.x, sm.y, sm.r);
+      grad.addColorStop(0, `rgba(226, 232, 240, ${alpha})`);
+      grad.addColorStop(0.65, `rgba(148, 163, 184, ${alpha * 0.8})`);
+      grad.addColorStop(1, 'rgba(100, 116, 139, 0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(sm.x, sm.y, sm.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  if (world.helicopters) {
+    for (const h of world.helicopters) {
+      ctx.save();
+      ctx.translate(h.x, h.y);
+      const dir = h.facing || 1;
+      ctx.scale(dir, 1);
+      ctx.rotate((h.tilt || 0) * dir);
+      ctx.fillStyle = '#334155';
+      ctx.fillRect(-105, -8, 72, 11);
+      ctx.fillRect(-110, -24, 12, 22);
+      ctx.fillStyle = '#3f4d3b';
+      ctx.strokeStyle = '#18181b';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(-40, -18); ctx.lineTo(35, -18); ctx.lineTo(74, 4); ctx.lineTo(52, 20); ctx.lineTo(-42, 18);
+      ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = 'rgba(56, 189, 248, 0.55)';
+      ctx.beginPath(); ctx.moveTo(14, -15); ctx.lineTo(52, -3); ctx.lineTo(44, 5); ctx.lineTo(14, 5); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = '#1f2937';
+      ctx.fillRect(-10, 4, 28, 8);
+      ctx.fillRect(0, 10, 22, 9);
+      ctx.fillRect(58, 12, 24, 4);
+      const rSpan = 92 * Math.abs(Math.sin(h.rotorPhase || 0));
+      ctx.strokeStyle = 'rgba(226, 232, 240, 0.75)';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath(); ctx.moveTo(-rSpan, -28); ctx.lineTo(rSpan, -28); ctx.stroke();
+      ctx.fillStyle = '#1e293b'; ctx.fillRect(-4, -28, 8, 12);
+      ctx.restore();
+      ctx.fillStyle = 'rgba(0,0,0,0.6)';
+      ctx.fillRect(h.x - 36, h.y - 42, 72, 4);
+      ctx.fillStyle = '#22c55e';
+      ctx.fillRect(h.x - 36, h.y - 42, 72 * Math.max(0, h.hp / h.maxHp), 4);
+    }
+  }
+
+  if (world.thermalMode) {
+    ctx.globalCompositeOperation = 'lighter';
+    for (const p of world.people) {
+      if (p.inVehicleId != null || p.consciousness === 'dead') continue;
+      const ch = p.pts.chest;
+      const g = ctx.createRadialGradient(ch.x, ch.y, 4, ch.x, ch.y, 56);
+      g.addColorStop(0, 'rgba(254, 249, 195, 0.65)');
+      g.addColorStop(0.5, 'rgba(249, 115, 22, 0.32)');
+      g.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = g;
+      ctx.beginPath(); ctx.arc(ch.x, ch.y, 56, 0, Math.PI * 2); ctx.fill();
+    }
+    for (const d of world.drones) {
+      const g = ctx.createRadialGradient(d.x, d.y, 3, d.x, d.y, 34);
+      g.addColorStop(0, 'rgba(255, 255, 255, 0.7)');
+      g.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = g;
+      ctx.beginPath(); ctx.arc(d.x, d.y, 34, 0, Math.PI * 2); ctx.fill();
+    }
+    for (const prp of world.props) {
+      if (prp.material !== 'vehicle' && prp.material !== 'barrel') continue;
+      const g = ctx.createRadialGradient(prp.x, prp.y, 12, prp.x, prp.y, prp.w * 0.45);
+      g.addColorStop(0, 'rgba(251, 146, 60, 0.35)');
+      g.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = g;
+      ctx.beginPath(); ctx.arc(prp.x, prp.y, prp.w * 0.45, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.globalCompositeOperation = 'source-over';
+  }
+  if (world.nightMode && !world.thermalMode && !xrayMode) {
+    ctx.save();
+    ctx.fillStyle = 'rgba(2, 5, 16, 0.58)';
+    ctx.fillRect(viewLeft, viewTop, viewRight - viewLeft, viewBottom - viewTop);
+    ctx.globalCompositeOperation = 'lighter';
+    for (const prp of world.props) {
+      if (prp.hp <= 0) continue;
+      if (prp.material === 'vehicle') {
+        const lx = prp.x + prp.w * 0.46;
+        const ly = prp.y - 8;
+        const g = ctx.createRadialGradient(lx + 110, ly + 10, 12, lx + 110, ly + 10, 230);
+        g.addColorStop(0, 'rgba(254, 249, 195, 0.35)');
+        g.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.moveTo(lx, ly);
+        ctx.lineTo(lx + 320, ly - 55);
+        ctx.lineTo(lx + 320, ly + 95);
+        ctx.closePath();
+        ctx.fill();
+      } else if (prp.isStructural && prp.w > 120 && prp.hp > prp.maxHp * 0.45) {
+        const g = ctx.createRadialGradient(prp.x, prp.y + 18, 6, prp.x, prp.y + 52, 115);
+        g.addColorStop(0, 'rgba(253, 224, 71, 0.28)');
+        g.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        ctx.fillStyle = g;
+        ctx.beginPath(); ctx.arc(prp.x, prp.y + 42, 115, 0, Math.PI * 2); ctx.fill();
+      }
+    }
+    for (const h of (world.helicopters || [])) {
+      const dir = h.facing || 1;
+      const g = ctx.createRadialGradient(h.x + dir * 90, h.y + 120, 15, h.x + dir * 90, h.y + 120, 260);
+      g.addColorStop(0, 'rgba(254, 249, 195, 0.28)');
+      g.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.moveTo(h.x + dir * 40, h.y + 16);
+      ctx.lineTo(h.x + dir * 260, h.y + 340);
+      ctx.lineTo(h.x - dir * 40, h.y + 340);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.restore();
+  }
+  ctx.restore();
+
+  if (world.nightMode && !world.thermalMode) {
+    ctx.save();
+    ctx.fillStyle = 'rgba(30, 58, 138, 0.25)';
+    ctx.strokeStyle = 'rgba(96, 165, 250, 0.65)';
+    ctx.fillRect(14, world.thermalMode ? 46 : 14, 118, 26);
+    ctx.strokeRect(14, world.thermalMode ? 46 : 14, 118, 26);
+    ctx.font = '700 11px monospace';
+    ctx.fillStyle = '#bfdbfe';
+    ctx.fillText('НОЧЬ [M]', 24, (world.thermalMode ? 46 : 14) + 17);
+    ctx.restore();
+  }
+
+  if (world.thermalMode) {
+    ctx.save();
+    ctx.fillStyle = 'rgba(249, 115, 22, 0.16)';
+    ctx.strokeStyle = 'rgba(249, 115, 22, 0.65)';
+    ctx.fillRect(14, 14, 150, 26);
+    ctx.strokeRect(14, 14, 150, 26);
+    ctx.font = '700 11px monospace';
+    ctx.fillStyle = '#fed7aa';
+    ctx.fillText('ТЕПЛОВИЗОР [N]', 24, 31);
+    ctx.restore();
+  }
+
+  if (world.waveMode) {
+    ctx.save();
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
+    ctx.strokeStyle = 'rgba(239, 68, 68, 0.65)';
+    ctx.fillRect(vw - 230, 14, 214, 28);
+    ctx.strokeRect(vw - 230, 14, 214, 28);
+    ctx.font = '700 11px monospace';
+    ctx.fillStyle = '#fca5a5';
+    ctx.fillText(`ВОЛНА #${world.waveNumber} | След: ${Math.ceil(world.waveTimer)}с`, vw - 220, 32);
     ctx.restore();
   }
 }

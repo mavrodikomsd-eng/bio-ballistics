@@ -1,5 +1,5 @@
 import { WEAPONS, MODS, ARMOR_ITEMS, GEAR_PRESETS, MED_ITEMS, DOCS_SECTIONS } from './data.js';
-import { PROP_TEMPLATES, MAP_PRESETS, initMatterWorld, createProp, weldBuildingProps, breakWeldsInRadius, removePropBody, applyExplosionForceToProp, dragPropTo, wakePropBody, driveVehicle, stepPropsPhysics, getPropHalfExtents } from './props.js';
+import { PROP_TEMPLATES, MAP_PRESETS, initMatterWorld, createProp, spawnBuildingStamp, weldBuildingProps, breakWeldsInRadius, removePropBody, applyExplosionForceToProp, dragPropTo, wakePropBody, driveVehicle, stepPropsPhysics, getPropHalfExtents } from './props.js';
 import { createPerson, stepRagdoll, pointToSegmentDist } from './physics.js';
 import { stepPhysiology, applyMedicine, stepSelfAidAI, stepCombatAI } from './physiology.js';
 import { applyBallisticImpact, applyMeleeHit, findHitSegment } from './ballistics.js';
@@ -20,10 +20,18 @@ const world = {
   viewHeight: 600,
   mapPresetId: 'range',
   xrayMode: false,
+  thermalMode: false,
+  nightMode: false,
+  blueOrder: 'free', // 'free' | 'assault' | 'hold' | 'mount'
   slowMo: false,
   paused: false,
   aiCombat: true,
   aiSelfAid: true,
+  waveMode: false,
+  waveNumber: 0,
+  waveTimer: 0,
+  smokes: [],
+  helicopters: [],
   scorchMarks: [],
   ewBeam: { active: false, x: 0, y: 0, angle: 0 },
   mode: 'shoot', // 'shoot' | 'grab' | 'inspect' | 'med'
@@ -32,6 +40,7 @@ const world = {
   activeMods: new Set(),
   droneControl: 'autopilot', // 'autopilot' | 'manual'
   droneTargetFaction: 'any', // 'any' | 'red' | 'blue'
+  droneDemolishBuildings: false,
   npcWeaponBlue: 'ak74',
   npcWeaponRed: 'ak74',
   npcGearPreset: 'default',
@@ -398,7 +407,14 @@ function explodeAt(x, y, radius = 145, shrapnelCount = 26, thermobaric = false) 
     if (d < radius) {
       const k = 1 - d / radius;
       applyExplosionForceToProp(prp, x, y, radius, k);
-      prp.hp -= k * (radius >= 200 ? 820 : 540);
+      let dmg = k * (radius >= 200 ? 820 : 540);
+      if (prp.eraBlocks > 0 && dmg > 120) {
+        prp.eraBlocks--;
+        dmg *= 0.25;
+        world.spawnSparks(prp.x, prp.y - 30, 14);
+        world.log(`ДЗ «Контакт-5» танка сработала (осталось блоков: ${prp.eraBlocks})!`);
+      }
+      prp.hp -= dmg;
     }
   }
 
@@ -760,6 +776,68 @@ document.getElementById('btn-xray').onclick = (e) => {
   world.xrayMode = !world.xrayMode;
   e.target.classList.toggle('active', world.xrayMode);
 };
+const btnThermal = document.getElementById('btn-thermal');
+if (btnThermal) {
+  btnThermal.onclick = (e) => {
+    world.thermalMode = !world.thermalMode;
+    e.target.classList.toggle('active', world.thermalMode);
+  };
+}
+const btnNight = document.getElementById('btn-night');
+if (btnNight) {
+  btnNight.onclick = (e) => {
+    world.nightMode = !world.nightMode;
+    e.target.classList.toggle('active', world.nightMode);
+  };
+}
+const btnBlueOrder = document.getElementById('btn-blue-order');
+if (btnBlueOrder) {
+  const orderOrder = ['free', 'assault', 'hold', 'mount'];
+  const orderLabels = { free: 'Вольный', assault: 'Штурм', hold: 'Оборона', mount: 'По машинам' };
+  btnBlueOrder.onclick = () => {
+    const idx = (orderOrder.indexOf(world.blueOrder) + 1) % orderOrder.length;
+    world.blueOrder = orderOrder[idx];
+    btnBlueOrder.textContent = `Приказ: ${orderLabels[world.blueOrder]}`;
+    btnBlueOrder.classList.toggle('active', world.blueOrder !== 'free');
+    world.log(`Приказ отряду Синих: ${orderLabels[world.blueOrder]}.`);
+  };
+}
+const btnAirSupport = document.getElementById('btn-air-support');
+if (btnAirSupport) {
+  btnAirSupport.onclick = () => {
+    const startX = 120;
+    const altY = Math.max(120, world.floorY - 430);
+    world.helicopters.push({
+      x: startX,
+      y: altY,
+      vx: 140,
+      vy: 0,
+      facing: 1,
+      tilt: 0.08,
+      hp: 900,
+      maxHp: 900,
+      gunCd: 0.3,
+      rocketCd: 2.2,
+      rotorPhase: 0,
+      life: 45,
+    });
+    world.log('Вызвана авиаподдержка: ударный вертолёт Ми-24 в воздухе!');
+  };
+}
+const btnWaves = document.getElementById('btn-waves');
+if (btnWaves) {
+  btnWaves.onclick = (e) => {
+    world.waveMode = !world.waveMode;
+    e.target.classList.toggle('active', world.waveMode);
+    if (world.waveMode) {
+      world.waveNumber = 1;
+      world.waveTimer = 4;
+      world.log('Режим «Волны / Оборона» ВКЛЮЧЁН! Первая волна через 4 сек.');
+    } else {
+      world.log('Режим «Волны / Оборона» выключен.');
+    }
+  };
+}
 document.getElementById('btn-slowmo').onclick = (e) => {
   world.slowMo = !world.slowMo;
   e.target.classList.toggle('active', world.slowMo);
@@ -805,10 +883,16 @@ function spawnSelectedAtCursor() {
     : world.floorY - 60;
 
   if (world.spawnSelection.kind === 'prop') {
-    const p = createProp(world.spawnSelection.templateId, sx, sy, world);
-    if (p) {
-      world.props.push(p);
-      world.log(`[E] Спавн: ${p.name}`);
+    const tpl = PROP_TEMPLATES.find((t) => t.id === world.spawnSelection.templateId);
+    if (tpl?.isStamp) {
+      const created = spawnBuildingStamp(tpl.id, sx, sy, world);
+      if (created.length > 0) world.log(`[E] Штамп постройки: ${tpl.name} (${created.length} эл.)`);
+    } else {
+      const p = createProp(world.spawnSelection.templateId, sx, sy, world);
+      if (p) {
+        world.props.push(p);
+        world.log(`[E] Спавн: ${p.name}`);
+      }
     }
   } else if (world.spawnSelection.kind === 'drone') {
     const drone = createDrone(world, world.spawnSelection.droneType, sx, sy);
@@ -959,7 +1043,7 @@ function populateSelectors() {
   if (mapSel) {
     mapSel.innerHTML = MAP_PRESETS.map((m) => `<option value="${m.id}">${m.name}</option>`).join('');
     mapSel.value = world.mapPresetId;
-    mapSel.onchange = () => loadMapPreset(mapSel.value);
+    mapSel.onchange = () => { loadMapPreset(mapSel.value); mapSel.blur(); };
   }
   const firearms = WEAPONS.filter((w) => w.kind === 'firearm');
   const optsHtml = firearms.map((w) => `<option value="${w.id}">${w.name}</option>`).join('');
@@ -969,18 +1053,18 @@ function populateSelectors() {
   if (blueSel) {
     blueSel.innerHTML = optsHtml;
     blueSel.value = world.npcWeaponBlue;
-    blueSel.onchange = () => { world.npcWeaponBlue = blueSel.value; };
+    blueSel.onchange = () => { world.npcWeaponBlue = blueSel.value; blueSel.blur(); };
   }
   if (redSel) {
     redSel.innerHTML = optsHtml;
     redSel.value = world.npcWeaponRed;
-    redSel.onchange = () => { world.npcWeaponRed = redSel.value; };
+    redSel.onchange = () => { world.npcWeaponRed = redSel.value; redSel.blur(); };
   }
   const gearSel = document.getElementById('npc-gear-preset');
   if (gearSel) {
     gearSel.innerHTML = GEAR_PRESETS.map((g) => `<option value="${g.id}">${g.name}</option>`).join('');
     gearSel.value = world.npcGearPreset;
-    gearSel.onchange = () => { world.npcGearPreset = gearSel.value; };
+    gearSel.onchange = () => { world.npcGearPreset = gearSel.value; gearSel.blur(); };
   }
   if (subSel) {
     subSel.innerHTML = optsHtml;
@@ -993,6 +1077,7 @@ function populateSelectors() {
         p.aiReloadTimer = 0;
         world.log(`#${p.id}: выдано оружие "${w?.name || subSel.value}".`);
       }
+      subSel.blur();
     };
   }
   const droneBtn = document.getElementById('btn-drone-mode');
@@ -1005,7 +1090,17 @@ function populateSelectors() {
   }
   const droneTargetSel = document.getElementById('drone-target-faction');
   if (droneTargetSel) {
-    droneTargetSel.onchange = () => { world.droneTargetFaction = droneTargetSel.value; };
+    droneTargetSel.onchange = () => { world.droneTargetFaction = droneTargetSel.value; droneTargetSel.blur(); };
+  }
+  const droneDemoBtn = document.getElementById('btn-drone-demo');
+  if (droneDemoBtn) {
+    droneDemoBtn.onclick = () => {
+      world.droneDemolishBuildings = !world.droneDemolishBuildings;
+      droneDemoBtn.classList.toggle('active', world.droneDemolishBuildings);
+      world.log(world.droneDemolishBuildings
+        ? 'БПЛА: включён приоритет сноса ценных зданий (атака в основание).'
+        : 'БПЛА: приоритет сноса зданий выключен.');
+    };
   }
 }
 populateSelectors();
@@ -1031,6 +1126,12 @@ document.getElementById('btn-clear').onclick = () => {
   world.props = [];
   world.fires = [];
   world.flashes = [];
+  world.smokes = [];
+  world.helicopters = [];
+  if (world.waveMode) {
+    world.waveNumber = 1;
+    world.waveTimer = 4;
+  }
   world.selectedWoundId = null;
   world.playerAmmo = {};
   world.playerReloadTimer = 0;
@@ -1115,6 +1216,12 @@ function restoreScene(data) {
   world.props = [];
   world.fires = [];
   world.flashes = [];
+  world.smokes = [];
+  world.helicopters = [];
+  if (world.waveMode) {
+    world.waveNumber = 1;
+    world.waveTimer = 4;
+  }
   initMatterWorld(world);
 
   for (const item of data.props) {
@@ -1238,6 +1345,8 @@ window.addEventListener('keydown', (e) => {
   if (e.key === '3') setMode('inspect');
   if (e.key === '4') setMode('med');
   if (e.code === 'KeyX') document.getElementById('btn-xray').click();
+  if (e.code === 'KeyN') document.getElementById('btn-thermal')?.click();
+  if (e.code === 'KeyM') document.getElementById('btn-night')?.click();
   if (e.code === 'KeyT') document.getElementById('btn-slowmo').click();
   if (e.code === 'KeyP') document.getElementById('btn-pause').click();
   if (e.code === 'KeyR') document.getElementById('btn-clear').click();
@@ -1347,6 +1456,13 @@ function triggerPrimaryAction() {
           climbTimer: 0.42, targetX: x, targetY: y,
         });
         world.log('Пуск ПТУР «Джавелин» (атака сверху)!');
+      } else if (w.isManpads) {
+        world.grenades.push({
+          x: ox, y: oy,
+          vx: Math.cos(angle) * 760, vy: Math.sin(angle) * 760,
+          fuse: 5.5, isRpg: true, isManpads: true, impactDetonate: true,
+        });
+        world.log('Пуск ЗУР ПЗРК «Игла»!');
       } else {
         world.grenades.push({
           x: ox, y: oy,
@@ -1362,18 +1478,38 @@ function triggerPrimaryAction() {
     return;
   }
 
+  const activeTank = world.props.find((p) => p.vehicleType === 'tank' && p.occupantIds?.length > 0 && p.hp > 0);
+  if (activeTank) {
+    const mx = activeTank.x + 360 * Math.cos(activeTank.angle || 0);
+    const my = activeTank.y - 84;
+    const ang = Math.atan2(y - my, x - mx);
+    world.audio.shot('rpg', false);
+    world.grenades.push({
+      x: mx, y: my,
+      vx: Math.cos(ang) * 1150, vy: Math.sin(ang) * 1150,
+      fuse: 3.0, isRpg: true, impactDetonate: true,
+    });
+    world.spawnSparks(mx, my, 12);
+    world.log('Танк Т-72Б3: выстрел 125-мм ОФС!');
+    world.fireTimer = 1.35;
+    return;
+  }
+
   const w = WEAPONS.find((item) => item.id === world.activeWeaponId);
   if (!w) return;
   const ox = world.aimOrigin.x;
   const oy = world.aimOrigin.y;
 
-  if (w.kind === 'molotov') {
+  if (w.kind === 'molotov' || w.kind === 'smoke') {
     const dx = x - ox;
     const dy = y - oy;
     world.grenades.push({
       x: ox, y: oy,
       vx: dx * 1.4, vy: dy * 1.4 - 160,
-      fuse: 4.0, isRpg: false, isMolotov: true,
+      fuse: w.kind === 'smoke' ? 1.45 : 4.0,
+      isRpg: false,
+      isMolotov: w.kind === 'molotov',
+      isSmoke: w.kind === 'smoke',
     });
     world.fireTimer = 0.7;
   } else if (w.kind === 'melee') {
@@ -1437,7 +1573,7 @@ canvas.addEventListener('wheel', (e) => {
   const wx = (sx - world.camera.x) / world.camera.zoom;
   const wy = (sy - world.camera.y) / world.camera.zoom;
   const factor = e.deltaY < 0 ? 1.14 : 0.88;
-  world.camera.zoom = Math.max(0.3, Math.min(4.0, world.camera.zoom * factor));
+  world.camera.zoom = Math.max(0.16, Math.min(4.0, world.camera.zoom * factor));
   world.camera.x = sx - wx * world.camera.zoom;
   world.camera.y = sy - wy * world.camera.zoom;
 }, { passive: false });
@@ -1868,33 +2004,78 @@ function tick(now) {
       }
     }
 
-    // Autonomous 82mm mortar fires high-arc shells over buildings at distant enemies
+    // Damaged vehicles emit dark smoke
+    if (prp.material === 'vehicle' && prp.hp > 0 && prp.hp < prp.maxHp * 0.48 && dt > 0 && Math.random() < 0.16) {
+      if (world.dust.length >= 90) world.dust.shift();
+      const life = 1.2 + Math.random() * 0.8;
+      world.dust.push({
+        x: prp.x + (Math.random() - 0.5) * 35,
+        y: prp.y - prp.h * 0.25,
+        vx: (Math.random() - 0.5) * 28,
+        vy: -42 - Math.random() * 35,
+        r: 14 + Math.random() * 14,
+        dark: true,
+        life,
+        maxLife: life,
+      });
+    }
+
+    // Autonomous 82mm mortar & AGS-17 automatic grenade launcher
     if (prp.material === 'artillery' && prp.hp > 0 && dt > 0 && world.aiCombat) {
-      prp._mortarCd = (prp._mortarCd || 1.5) - dt;
-      if (prp._mortarCd <= 0) {
-        let tgt = null;
-        let bestD = 2600;
-        for (const p of world.people) {
-          if (p.consciousness === 'dead' || p.cardiacArrest || p.inVehicleId != null) continue;
-          const d = Math.abs(p.pts.chest.x - prp.x);
-          if (d > 260 && d < bestD) { bestD = d; tgt = p; }
+      if (prp.id === 'ags17') {
+        prp._agsCd = (prp._agsCd || 1.2) - dt;
+        if (prp._agsCd <= 0) {
+          let tgt = null;
+          let bestD = 1650;
+          for (const p of world.people) {
+            if (p.consciousness === 'dead' || p.cardiacArrest || p.inVehicleId != null || p.faction === 'blue') continue;
+            const d = Math.hypot(p.pts.chest.x - prp.x, p.pts.chest.y - prp.y);
+            if (d > 140 && d < bestD) { bestD = d; tgt = p; }
+          }
+          if (tgt) {
+            prp._agsCd = 2.6;
+            for (let b = 0; b < 3; b++) {
+              const tx = tgt.pts.chest.x + (Math.random() - 0.5) * 90;
+              const ty = tgt.pts.chest.y;
+              const vy = -440 - b * 35;
+              const tF = (Math.abs(vy) + Math.sqrt(vy * vy + 2 * 650 * Math.max(10, prp.y - ty))) / 650;
+              const vx = (tx - prp.x) / Math.max(0.35, tF);
+              prp.turretAngle = Math.atan2(vy, vx);
+              world.grenades.push({ x: prp.x, y: prp.y - 12, vx, vy, fuse: 4.5, impactDetonate: true });
+            }
+            world.audio.shot('rpg', false);
+            world.log(`АГС-17 #${prp.id}: очередь 3× ВОГ-17 по #${tgt.id}!`);
+          } else {
+            prp._agsCd = 0.8;
+          }
         }
-        if (tgt) {
-          prp._mortarCd = 3.2;
-          const mx = prp.x;
-          const my = prp.y - 24;
-          const vy = -820;
-          const gAcc = 650;
-          const tx = tgt.pts.chest.x + (Math.random() - 0.5) * 70;
-          const ty = tgt.pts.chest.y;
-          const tFlight = (Math.abs(vy) + Math.sqrt(vy * vy + 2 * gAcc * Math.max(10, my - ty))) / gAcc;
-          const vx = (tx - mx) / Math.max(0.5, tFlight);
-          prp.turretAngle = Math.atan2(vy, vx);
-          world.audio.shot('rpg', false);
-          world.grenades.push({ x: mx, y: my, vx, vy, fuse: 5.0, isMortar: true, impactDetonate: true });
-          world.log(`Миномёт #${prp.id}: выстрел по #${tgt.id}!`);
-        } else {
-          prp._mortarCd = 1.0;
+      } else {
+        prp._mortarCd = (prp._mortarCd || 1.5) - dt;
+        if (prp._mortarCd <= 0) {
+          let tgt = null;
+          let bestD = 2600;
+          for (const p of world.people) {
+            if (p.consciousness === 'dead' || p.cardiacArrest || p.inVehicleId != null) continue;
+            const d = Math.abs(p.pts.chest.x - prp.x);
+            if (d > 260 && d < bestD) { bestD = d; tgt = p; }
+          }
+          if (tgt) {
+            prp._mortarCd = 3.2;
+            const mx = prp.x;
+            const my = prp.y - 24;
+            const vy = -820;
+            const gAcc = 650;
+            const tx = tgt.pts.chest.x + (Math.random() - 0.5) * 70;
+            const ty = tgt.pts.chest.y;
+            const tFlight = (Math.abs(vy) + Math.sqrt(vy * vy + 2 * gAcc * Math.max(10, my - ty))) / gAcc;
+            const vx = (tx - mx) / Math.max(0.5, tFlight);
+            prp.turretAngle = Math.atan2(vy, vx);
+            world.audio.shot('rpg', false);
+            world.grenades.push({ x: mx, y: my, vx, vy, fuse: 5.0, isMortar: true, impactDetonate: true });
+            world.log(`Миномёт #${prp.id}: выстрел по #${tgt.id}!`);
+          } else {
+            prp._mortarCd = 1.0;
+          }
         }
       }
     }
@@ -2011,6 +2192,8 @@ function tick(now) {
       // Check prop collisions (wood penetration, concrete, steel reflection ricochet, glass, barrel)
       let hitProp = false;
       for (const prp of world.props) {
+        const rLim = (prp.w + prp.h) * 0.55;
+        if (Math.abs(pr.x - prp.x) > rLim || Math.abs(pr.y - prp.y) > rLim) continue;
         const a = prp.angle || 0;
         const cos = Math.cos(-a);
         const sin = Math.sin(-a);
@@ -2107,6 +2290,26 @@ function tick(now) {
   // Step grenades, RPG, Javelin & Mortar shells
   for (let i = world.grenades.length - 1; i >= 0; i--) {
     const g = world.grenades[i];
+    if (g.isManpads) {
+      // Homing ground-to-air missile tracks helicopters or drones
+      let airTarget = world.helicopters[0] || world.drones.find((d) => !d.dead && !d.falling);
+      if (airTarget) {
+        const dx = airTarget.x - g.x;
+        const dy = airTarget.y - g.y;
+        const dist = Math.hypot(dx, dy) || 1;
+        g.vx = (dx / dist) * 920;
+        g.vy = (dy / dist) * 920;
+        if (dist < 28) {
+          hitSomething = true;
+          if (world.helicopters.includes(airTarget)) {
+            airTarget.hp -= 520;
+            world.log('ПЗРК «Игла» попал в вертолёт Ми-24!');
+          } else {
+            detonateDrone(world, airTarget, explodeAt, false);
+          }
+        }
+      }
+    }
     if (g.isJavelin) {
       if (g.climbTimer > 0) {
         g.climbTimer -= dt;
@@ -2167,6 +2370,10 @@ function tick(now) {
           });
         }
         world.log('Кассетный контейнер раскрылся на 6 суббоеприпасов!');
+      } else if (g.isSmoke) {
+        world.audio.crumble();
+        world.smokes.push({ x: g.x, y: Math.min(world.floorY - 28, g.y), r: 165, life: 14, maxLife: 14 });
+        world.log('Поставлена дымовая завеса (слепит ИИ и БПЛА)!');
       } else if (g.isMolotov) {
         world.audio.explosion();
         world.spawnFire(g.x, 5);
@@ -2190,6 +2397,126 @@ function tick(now) {
   // Step drones & update continuous spatial drone rotor/engine audio
   stepDrones(world, dt, explodeAt);
   world.audio.updateDronesAudio(world);
+
+  // Step tank Arena APS (intercepts incoming drones & rockets)
+  for (const prp of world.props) {
+    if (prp.vehicleType !== 'tank' || prp.hp <= 0) continue;
+    prp.apsCd = Math.max(0, (prp.apsCd || 0) - dt);
+    if (prp.apsCd <= 0) {
+      let intercepted = false;
+      for (const dr of world.drones) {
+        if (dr.dead || dr.falling) continue;
+        if (Math.hypot(dr.x - prp.x, dr.y - prp.y) < 195) {
+          prp.apsCd = 3.5;
+          detonateDrone(world, dr, explodeAt, true);
+          world.log('КАЗ «Арена» танка сбил подлетающий БПЛА!');
+          intercepted = true;
+          break;
+        }
+      }
+      if (!intercepted) {
+        for (let gi = world.grenades.length - 1; gi >= 0; gi--) {
+          const gr = world.grenades[gi];
+          if ((gr.isRpg || gr.isJavelin) && Math.hypot(gr.x - prp.x, gr.y - prp.y) < 185) {
+            prp.apsCd = 3.5;
+            world.spawnSparks(gr.x, gr.y, 14);
+            world.audio.ricochet();
+            world.grenades.splice(gi, 1);
+            world.log('КАЗ «Арена» танка перехватил ПТУР/РПГ!');
+            break;
+          }
+        }
+      }
+    }
+  }
+
+  // Step dense smoke screens
+  for (let i = world.smokes.length - 1; i >= 0; i--) {
+    const sm = world.smokes[i];
+    sm.life -= dt;
+    sm.r = Math.min(220, sm.r + dt * 8);
+    if (sm.life <= 0) world.smokes.splice(i, 1);
+  }
+
+  // Step attack helicopters (Mi-24 support)
+  for (let i = world.helicopters.length - 1; i >= 0; i--) {
+    const h = world.helicopters[i];
+    h.life -= dt;
+    h.rotorPhase = (h.rotorPhase || 0) + dt * 28;
+    h.gunCd = Math.max(0, h.gunCd - dt);
+    h.rocketCd = Math.max(0, h.rocketCd - dt);
+    if (h.x < 180) h.facing = 1;
+    if (h.x > world.width - 180) h.facing = -1;
+    h.x += h.facing * 155 * dt;
+    h.y += Math.sin(h.rotorPhase * 0.08) * 18 * dt;
+
+    let tgt = null;
+    let bestHd = 1100;
+    for (const p of world.people) {
+      if (p.faction !== 'red' || p.consciousness === 'dead' || p.cardiacArrest) continue;
+      const d = Math.hypot(p.pts.chest.x - h.x, p.pts.chest.y - h.y);
+      if (d < bestHd) { bestHd = d; tgt = p.pts.chest; }
+    }
+    if (tgt) {
+      h.facing = tgt.x >= h.x ? 1 : -1;
+      const ang = Math.atan2(tgt.y - h.y, tgt.x - h.x);
+      if (h.gunCd <= 0) {
+        h.gunCd = 0.14;
+        world.audio.shot('pkm', false);
+        world.projectiles.push({
+          x: h.x + h.facing * 58,
+          y: h.y + 14,
+          vx: Math.cos(ang) * 1450,
+          vy: Math.sin(ang) * 1450,
+          energy: 145,
+          penetration: 4.5,
+          shooterFaction: 'blue',
+          life: 1.8,
+        });
+      }
+      if (h.rocketCd <= 0) {
+        h.rocketCd = 3.2;
+        world.audio.shot('rpg', false);
+        world.grenades.push({
+          x: h.x,
+          y: h.y + 16,
+          vx: Math.cos(ang) * 820,
+          vy: Math.sin(ang) * 820,
+          fuse: 3.0,
+          isRpg: true,
+          impactDetonate: true,
+        });
+      }
+    }
+    if (h.hp <= 0 || h.life <= 0) {
+      if (h.hp <= 0) explodeAt(h.x, h.y, 210, 30, true);
+      world.helicopters.splice(i, 1);
+    }
+  }
+
+  // Step Wave Defense mode
+  if (world.waveMode && dt > 0) {
+    world.waveTimer -= dt;
+    if (world.waveTimer <= 0) {
+      const wn = world.waveNumber;
+      const count = 2 + wn;
+      for (let k = 0; k < count; k++) {
+        const sideX = k % 2 === 0 ? 120 + k * 45 : world.width - 120 - k * 45;
+        spawnDummy('red', Math.max(80, Math.min(world.width - 80, sideX)));
+      }
+      if (wn >= 2) {
+        const dType = wn >= 3 ? 'fpv_fiber' : 'fpv_kamikaze';
+        world.drones.push(createDrone(world, dType, 180, world.floorY - 360));
+      }
+      if (wn >= 4) {
+        const veh = createProp('btr80', world.width - 360, world.floorY - 123, world);
+        if (veh) world.props.push(veh);
+      }
+      world.log(`ВОЛНА #${wn}: враг наступает (${count} бойцов${wn >= 2 ? ' + БПЛА' : ''}${wn >= 4 ? ' + БТР' : ''})!`);
+      world.waveNumber++;
+      world.waveTimer = 28;
+    }
+  }
 
   // Step mines
   for (let i = world.mines.length - 1; i >= 0; i--) {
