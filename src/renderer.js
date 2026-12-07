@@ -442,17 +442,31 @@ export function renderWorld(ctx, world) {
           ctx.fillStyle = '#374151';
           ctx.beginPath(); ctx.arc(wx, 76, 17, 0, Math.PI * 2); ctx.fill();
         }
-        // Cast turret + 125mm smoothbore gun + APS pods
-        ctx.fillStyle = '#252e23';
-        ctx.strokeStyle = '#18181b';
-        ctx.beginPath();
-        ctx.moveTo(-125, -48); ctx.lineTo(-78, -118); ctx.lineTo(92, -118); ctx.lineTo(135, -48);
-        ctx.closePath(); ctx.fill(); ctx.stroke();
-        ctx.fillStyle = '#1f2937';
-        ctx.fillRect(118, -92, 245, 13);
-        ctx.fillRect(215, -96, 36, 21);
-        ctx.fillStyle = prop.apsCd <= 0 ? '#22c55e' : '#ef4444';
-        ctx.fillRect(-95, -126, 22, 10);
+        if (!prop.turretBlown) {
+          // Cast turret + 125mm smoothbore gun + APS pods
+          ctx.fillStyle = '#252e23';
+          ctx.strokeStyle = '#18181b';
+          ctx.beginPath();
+          ctx.moveTo(-125, -48); ctx.lineTo(-78, -118); ctx.lineTo(92, -118); ctx.lineTo(135, -48);
+          ctx.closePath(); ctx.fill(); ctx.stroke();
+          ctx.fillStyle = '#1f2937';
+          ctx.fillRect(118, -92, 245, 13);
+          ctx.fillRect(215, -96, 36, 21);
+          ctx.fillStyle = prop.apsCd <= 0 ? '#22c55e' : '#ef4444';
+          ctx.fillRect(-95, -126, 22, 10);
+        }
+        if (prop._cookOff) {
+          // Cook-off ammo jet shooting out of turret ring
+          const jh = 75 + Math.random() * 65;
+          const grad = ctx.createLinearGradient(0, -48, 0, -48 - jh);
+          grad.addColorStop(0, 'rgba(255, 255, 255, 0.95)');
+          grad.addColorStop(0.35, 'rgba(249, 115, 22, 0.9)');
+          grad.addColorStop(1, 'rgba(239, 68, 68, 0)');
+          ctx.fillStyle = grad;
+          ctx.beginPath();
+          ctx.moveTo(-26, -48); ctx.lineTo(0, -48 - jh); ctx.lineTo(26, -48);
+          ctx.closePath(); ctx.fill();
+        }
         // Kontakt-5 ERA bricks along hull & turret front
         const eraLeft = prop.eraBlocks || 0;
         for (let eb = 0; eb < eraLeft; eb++) {
@@ -2168,12 +2182,22 @@ function renderPerson(ctx, person, world) {
     ctx.restore();
   }
 
+  // Field Medic red cross badge on chest/helmet
+  if (person.isMedic) {
+    const ch = person.pts.chest;
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(ch.x - 6, ch.y - 6, 12, 12);
+    ctx.fillStyle = '#dc2626';
+    ctx.fillRect(ch.x - 1.5, ch.y - 4.5, 3, 9);
+    ctx.fillRect(ch.x - 4.5, ch.y - 1.5, 9, 3);
+  }
+
   // Label
   const head = person.pts.head;
   ctx.font = '600 11px monospace';
   ctx.textAlign = 'center';
   ctx.fillStyle = isSelected ? '#38bdf8' : '#94a3b8';
-  const tag = person.faction === 'blue' ? ' [С]' : person.faction === 'red' ? ' [К]' : '';
+  const tag = person.isMedic ? ' [МЕД]' : person.faction === 'blue' ? ' [С]' : person.faction === 'red' ? ' [К]' : '';
   ctx.fillText(`#${person.id}${tag}`, head.x, head.y - 25);
 }
 

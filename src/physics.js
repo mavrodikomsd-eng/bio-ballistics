@@ -137,8 +137,8 @@ export function stepRagdoll(person, dt, world) {
     const p = person.pts[key];
     let vx = (p.x - p.ox) * damping;
     let vy = (p.y - p.oy) * damping;
-    // Clamp max per-step velocity to prevent physics explosions
-    const maxV = 18;
+    // Clamp max per-step velocity to prevent physics explosions / flying bodies
+    const maxV = 12;
     const spd = Math.hypot(vx, vy);
     if (spd > maxV) {
       vx = (vx / spd) * maxV;

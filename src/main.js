@@ -1,7 +1,7 @@
 import { WEAPONS, MODS, ARMOR_ITEMS, GEAR_PRESETS, MED_ITEMS, DOCS_SECTIONS } from './data.js';
 import { PROP_TEMPLATES, MAP_PRESETS, initMatterWorld, createProp, spawnBuildingStamp, weldBuildingProps, breakWeldsInRadius, removePropBody, applyExplosionForceToProp, dragPropTo, wakePropBody, driveVehicle, stepPropsPhysics, getPropHalfExtents } from './props.js';
 import { createPerson, stepRagdoll, pointToSegmentDist } from './physics.js';
-import { stepPhysiology, applyMedicine, stepSelfAidAI, stepCombatAI } from './physiology.js';
+import { stepPhysiology, applyMedicine, stepSelfAidAI, stepCombatAI, stepMedicAI } from './physiology.js';
 import { applyBallisticImpact, applyMeleeHit, findHitSegment } from './ballistics.js';
 import { renderWorld, renderECG } from './renderer.js';
 import { SoundEngine } from './audio.js';
@@ -412,6 +412,7 @@ function explodeAt(x, y, radius = 145, shrapnelCount = 26, thermobaric = false) 
         prp.eraBlocks--;
         dmg *= 0.25;
         world.spawnSparks(prp.x, prp.y - 30, 14);
+        world.audio.eraTrigger();
         world.log(`ДЗ «Контакт-5» танка сработала (осталось блоков: ${prp.eraBlocks})!`);
       }
       prp.hp -= dmg;
@@ -861,12 +862,77 @@ document.getElementById('spawn-neutral').onclick = () => {
   updateHud();
   world.log('Выбран спавн [E]: Манекен (наведите курсор и нажмите E)');
 };
+function runCombatScenario(id) {
+  document.getElementById('btn-clear')?.click();
+  world.people = [];
+  if (id === 'assault_5f') {
+    const mapSel = document.getElementById('map-preset');
+    if (mapSel) mapSel.value = 'mega_city';
+    loadMapPreset('mega_city');
+    world.blueOrder = 'assault';
+    const b = document.getElementById('btn-blue-order');
+    if (b) { b.textContent = 'Приказ: Штурм'; b.classList.add('active'); }
+    for (let k = 0; k < 4; k++) spawnDummy('blue', 3100 + k * 75);
+    const med = spawnDummy('blue', 3020);
+    if (med) { med.isMedic = true; med.weaponId = 'pistol9'; }
+    for (let k = 0; k < 4; k++) spawnDummy('red', 3780 + k * 90);
+    world.drones.push(createDrone(world, 'fpv_kamikaze', 4350, world.floorY - 380));
+    world.log('Сценарий: Штурм 5-этажки!');
+  } else if (id === 'tank_push') {
+    const mapSel = document.getElementById('map-preset');
+    if (mapSel) mapSel.value = 'street';
+    loadMapPreset('street');
+    const tank = createProp('tank_t72', 880, world.floorY - 128, world);
+    if (tank) world.props.push(tank);
+    for (let k = 0; k < 3; k++) spawnDummy('blue', 1280 + k * 60);
+    const med = spawnDummy('blue', 1200);
+    if (med) { med.isMedic = true; med.weaponId = 'pistol9'; }
+    for (let k = 0; k < 4; k++) spawnDummy('red', 2400 + k * 80);
+    world.drones.push(createDrone(world, 'fpv_fiber', 2900, world.floorY - 340));
+    world.log('Сценарий: Танковый прорыв!');
+  } else if (id === 'night_raid') {
+    const mapSel = document.getElementById('map-preset');
+    if (mapSel) mapSel.value = 'warehouse';
+    loadMapPreset('warehouse');
+    if (!world.nightMode) document.getElementById('btn-night')?.click();
+    const zu = createProp('zu23', 1100, world.floorY - 54, world);
+    const ew = createProp('ew_jammer', 1380, world.floorY - 26, world);
+    if (zu) world.props.push(zu);
+    if (ew) world.props.push(ew);
+    for (let k = 0; k < 4; k++) spawnDummy('blue', 1500 + k * 80);
+    world.drones.push(createDrone(world, 'shahed', 3200, world.floorY - 560));
+    world.drones.push(createDrone(world, 'lancet', 3500, world.floorY - 490));
+    world.drones.push(createDrone(world, 'fpv_fiber', 2800, world.floorY - 320));
+    world.audio.siren();
+    world.log('Сценарий: Ночной налёт БПЛА!');
+  }
+}
+
 document.getElementById('spawn-blue').onclick = () => {
   world.spawnSelection = { kind: 'person', faction: 'blue', label: 'Синий' };
   renderPropsUI();
   updateHud();
   world.log('Выбран спавн [E]: Синий (наведите курсор и нажмите E)');
 };
+const btnMedic = document.getElementById('spawn-medic');
+if (btnMedic) {
+  btnMedic.onclick = () => {
+    world.spawnSelection = { kind: 'person', faction: 'blue', isMedic: true, label: 'Медик [С]' };
+    renderPropsUI();
+    updateHud();
+    world.log('Выбран спавн [E]: Полевой медик Синих (лечит раненых союзников).');
+  };
+}
+const scenSel = document.getElementById('scenario-select');
+if (scenSel) {
+  scenSel.onchange = () => {
+    const id = scenSel.value;
+    scenSel.value = '';
+    scenSel.blur();
+    if (!id) return;
+    runCombatScenario(id);
+  };
+}
 document.getElementById('spawn-red').onclick = () => {
   world.spawnSelection = { kind: 'person', faction: 'red', label: 'Красный' };
   renderPropsUI();
@@ -907,6 +973,10 @@ function spawnSelectedAtCursor() {
     }
   } else {
     const p = spawnDummy(world.spawnSelection.faction || 'neutral', sx);
+    if (p && world.spawnSelection.isMedic) {
+      p.isMedic = true;
+      p.weaponId = 'pistol9';
+    }
     const offsetDy = sy - (world.floorY - 90);
     if (offsetDy < -20 && p) {
       for (const pt of Object.values(p.pts)) {
@@ -2103,6 +2173,8 @@ function tick(now) {
       } else if (prp.material === 'vehicle') {
         explodeAt(prp.x, prp.y, 220, 36, true);
         world.log(`Уничтожена техника: ${prp.name}!`);
+      } else if (prp.material === 'glass') {
+        world.audio.glassBreak();
       } else {
         world.audio.crumble();
         world.spawnSparks(prp.x, prp.y, 8);
@@ -2147,7 +2219,8 @@ function tick(now) {
     stepRagdoll(p, dt, world);
     stepPhysiology(p, dt, world);
     if (world.aiSelfAid) stepSelfAidAI(p, dt, world);
-    if (world.aiCombat) stepCombatAI(p, world.people, dt, world);
+    const busyHealing = p.isMedic && world.aiSelfAid ? stepMedicAI(p, world.people, dt, world) : false;
+    if (world.aiCombat && !busyHealing) stepCombatAI(p, world.people, dt, world);
   }
 
   // Step projectiles with sub-stepping so high-velocity bullets never tunnel through limbs
@@ -2398,8 +2471,43 @@ function tick(now) {
   stepDrones(world, dt, explodeAt);
   world.audio.updateDronesAudio(world);
 
-  // Step tank Arena APS (intercepts incoming drones & rockets)
+  // Step tank Arena APS & vehicle cook-off ammo detonation
   for (const prp of world.props) {
+    if (prp.material === 'vehicle' && (prp.vehicleType === 'tank' || prp.vehicleType === 'btr') && prp.hp > 0 && prp.hp < prp.maxHp * 0.25) {
+      if (!prp._cookOff && !prp.turretBlown) {
+        prp._cookOff = true;
+        prp._cookOffTimer = 2.0;
+        if (prp.occupantIds?.length > 0) {
+          for (const pid of prp.occupantIds) {
+            const op = world.people.find((item) => item.id === pid);
+            if (op) {
+              op.inVehicleId = null;
+              for (const pt of Object.values(op.pts)) { pt.x = prp.x - 160; pt.ox = prp.x - 160; }
+            }
+          }
+          prp.occupantIds = [];
+          world.log(`Экипаж покидает горящую технику (${prp.name})!`);
+        }
+        world.log(`Возгорание БК: ${prp.name}!`);
+      }
+      if (prp._cookOff && dt > 0) {
+        prp._cookOffTimer -= dt;
+        if (Math.random() < 0.45) world.spawnSparks(prp.x, prp.y - 60, 4);
+        if (prp._cookOffTimer <= 0) {
+          prp._cookOff = false;
+          prp.turretBlown = true;
+          prp.hp = 0;
+          world.debris.push({
+            x: prp.x, y: prp.y - 95,
+            vx: (Math.random() - 0.5) * 180, vy: -640,
+            w: 110, h: 36, rot: 0, vrot: 4.5,
+            color: '#252e23', life: 6.5,
+          });
+          explodeAt(prp.x, prp.y - 40, 260, 42, true);
+          world.log(`ДЕТОНАЦИЯ БК: сорвало башню ${prp.name}!`);
+        }
+      }
+    }
     if (prp.vehicleType !== 'tank' || prp.hp <= 0) continue;
     prp.apsCd = Math.max(0, (prp.apsCd || 0) - dt);
     if (prp.apsCd <= 0) {
@@ -2408,6 +2516,7 @@ function tick(now) {
         if (dr.dead || dr.falling) continue;
         if (Math.hypot(dr.x - prp.x, dr.y - prp.y) < 195) {
           prp.apsCd = 3.5;
+          world.audio.eraTrigger();
           detonateDrone(world, dr, explodeAt, true);
           world.log('КАЗ «Арена» танка сбил подлетающий БПЛА!');
           intercepted = true;
@@ -2420,7 +2529,7 @@ function tick(now) {
           if ((gr.isRpg || gr.isJavelin) && Math.hypot(gr.x - prp.x, gr.y - prp.y) < 185) {
             prp.apsCd = 3.5;
             world.spawnSparks(gr.x, gr.y, 14);
-            world.audio.ricochet();
+            world.audio.eraTrigger();
             world.grenades.splice(gi, 1);
             world.log('КАЗ «Арена» танка перехватил ПТУР/РПГ!');
             break;
@@ -2512,6 +2621,7 @@ function tick(now) {
         const veh = createProp('btr80', world.width - 360, world.floorY - 123, world);
         if (veh) world.props.push(veh);
       }
+      world.audio.siren();
       world.log(`ВОЛНА #${wn}: враг наступает (${count} бойцов${wn >= 2 ? ' + БПЛА' : ''}${wn >= 4 ? ' + БТР' : ''})!`);
       world.waveNumber++;
       world.waveTimer = 28;
