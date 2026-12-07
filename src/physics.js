@@ -190,7 +190,11 @@ export function stepRagdoll(person, dt, world) {
         const sa = Math.abs(Math.sin(a));
         const effHalfW = prp.w * 0.5 * ca + prp.h * 0.5 * sa;
         const effHalfH = prp.w * 0.5 * sa + prp.h * 0.5 * ca;
-        const topY = prp.y - effHalfH;
+        let topY = prp.y - effHalfH;
+        if (prp.id === 'stair_ramp') {
+          const t = Math.max(0, Math.min(1, (checkX - (prp.x - effHalfW)) / Math.max(1, effHalfW * 2)));
+          topY = prp.y + effHalfH - t * (effHalfH * 2);
+        }
         if (Math.abs(checkX - prp.x) <= effHalfW + 8 && topY >= person.pts.chest.y + 8 && topY < supportY) {
           supportY = topY;
         }

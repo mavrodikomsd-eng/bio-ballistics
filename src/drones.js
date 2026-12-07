@@ -17,6 +17,24 @@ export const DRONE_SPECS = {
     detectRange: 880,
     highApproach: false,
   },
+  fpv_fiber: {
+    name: 'FPV-оптоволокно',
+    speed: 450,
+    diveSpeed: 790,
+    turnRate: 8.8,
+    hp: 28,
+    radius: 13,
+    blastRadius: 175,
+    shrapnel: 32,
+    blastEnergy: 175,
+    barotrauma: false,
+    payload: 0,
+    patrolAlt: 320,
+    detectRange: 920,
+    highApproach: false,
+    ewImmune: true,
+    fiberOptic: true,
+  },
   fpv_vog: {
     name: 'FPV-сброс (ВОГ-17)',
     speed: 420,
@@ -124,6 +142,8 @@ export function createDrone(world, droneType, spawnX, spawnY) {
     lockedTargetId: null,
     x: sx,
     y: sy,
+    spawnX: sx,
+    spawnY: sy,
     vx: Math.cos(ang) * spec.speed * 0.5,
     vy: 0,
     angle: ang,
@@ -151,6 +171,11 @@ function hasLineOfSight(world, x1, y1, x2, y2) {
       if (prp.material === 'glass' || prp.material === 'net') continue;
       if (Math.abs(px - prp.x) <= prp.w * 0.5 && Math.abs(py - prp.y) <= prp.h * 0.5) {
         return false;
+      }
+    }
+    if (world.smokes) {
+      for (const sm of world.smokes) {
+        if (Math.hypot(px - sm.x, py - sm.y) <= sm.r) return false;
       }
     }
   }
@@ -348,9 +373,9 @@ export function stepDrones(world, dt, explodeAt) {
       const isBomber = d.spec.payload > 0;
       d.patrolTime += dt;
 
-      // Check EW Jammer domes & player Anti-Drone Gun beam
+      // Check EW Jammer domes & player Anti-Drone Gun beam (fiber-optic & Shahed are immune)
       let jammed = false;
-      if (d.type !== 'shahed') {
+      if (d.type !== 'shahed' && !d.spec.ewImmune) {
         if (world.props) {
           for (const prp of world.props) {
             if (prp.material === 'ew' && prp.hp > 0) {

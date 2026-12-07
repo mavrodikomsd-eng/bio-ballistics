@@ -15,6 +15,11 @@ function hasClearShot(world, x1, y1, x2, y2) {
         return false;
       }
     }
+    if (world.smokes) {
+      for (const sm of world.smokes) {
+        if (Math.hypot(px - sm.x, py - sm.y) <= sm.r) return false;
+      }
+    }
   }
   return true;
 }
@@ -560,9 +565,26 @@ export function stepCombatAI(person, allPeople, dt, world) {
     }
   } else {
     person.crawlDir = 0;
-    person.walkDir = !clearShot ? person.facing * 0.7 : bestDist > 300 ? person.facing : bestDist < 110 ? -person.facing : 0;
-    if (!person.aiState.startsWith('Самопомощь') && !person.aiState.startsWith('Ошибка')) {
-      person.aiState = person.crouchCover ? 'В укрытии (подавлен)' : !clearShot ? 'Ищет прострел' : `Бой -> #${enemy.id}`;
+    let stairTargetX = null;
+    if (enemy && enemy.pts.chest.y < person.pts.chest.y - 75 && world.props) {
+      let bestStairDist = 360;
+      for (const prp of world.props) {
+        if (prp.id !== 'stair_ramp') continue;
+        const d = Math.hypot(prp.x - person.pts.chest.x, prp.y - person.pts.chest.y);
+        if (d < bestStairDist) {
+          bestStairDist = d;
+          stairTargetX = prp.x + prp.w * 0.42;
+        }
+      }
+    }
+    if (stairTargetX !== null && Math.abs(stairTargetX - person.pts.chest.x) > 12) {
+      person.walkDir = stairTargetX > person.pts.chest.x ? 1 : -1;
+      person.aiState = 'Штурм по лестнице';
+    } else {
+      person.walkDir = !clearShot ? person.facing * 0.7 : bestDist > 300 ? person.facing : bestDist < 110 ? -person.facing : 0;
+      if (!person.aiState.startsWith('Самопомощь') && !person.aiState.startsWith('Ошибка')) {
+        person.aiState = person.crouchCover ? 'В укрытии (подавлен)' : !clearShot ? 'Ищет прострел' : `Бой -> #${enemy.id}`;
+      }
     }
   }
 

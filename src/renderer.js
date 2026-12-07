@@ -47,7 +47,7 @@ export function renderWorld(ctx, world) {
   const vh = world.viewHeight || world.height;
 
   // Background (outside camera transform)
-  ctx.fillStyle = xrayMode ? '#04080f' : '#0a0d12';
+  ctx.fillStyle = world.thermalMode ? '#040a1a' : xrayMode ? '#04080f' : '#0a0d12';
   ctx.fillRect(0, 0, vw, vh);
 
   ctx.save();
@@ -197,6 +197,14 @@ export function renderWorld(ctx, world) {
         }
       }
 
+      if (d.spec.fiberOptic && d.spawnX != null) {
+        ctx.strokeStyle = 'rgba(253, 224, 71, 0.35)';
+        ctx.lineWidth = 1.1 / world.camera.zoom;
+        ctx.beginPath();
+        ctx.moveTo(d.spawnX, d.spawnY);
+        ctx.quadraticCurveTo((d.spawnX + d.x) * 0.5, Math.max(d.spawnY, d.y) + 45, d.x, d.y);
+        ctx.stroke();
+      }
       ctx.save();
       ctx.translate(d.x, d.y);
       ctx.rotate(d.angle);
@@ -416,7 +424,61 @@ export function renderWorld(ctx, world) {
       ctx.beginPath(); ctx.arc(0, -prop.h * 0.5, 5, 0, Math.PI * 2); ctx.fill();
     } else if (prop.material === 'vehicle') {
       const dmgPct = prop.hp / prop.maxHp;
-      if (prop.vehicleType === 'btr') {
+      if (prop.vehicleType === 'tank') {
+        // Full-Scale T-72B3 MBT (740x255) with ERA bricks & Arena APS
+        ctx.fillStyle = prop.color;
+        ctx.strokeStyle = '#18181b';
+        ctx.lineWidth = 2.8;
+        ctx.beginPath();
+        ctx.moveTo(-345, 22);
+        ctx.lineTo(-320, -48);
+        ctx.lineTo(295, -48);
+        ctx.lineTo(356, 6);
+        ctx.lineTo(336, 48);
+        ctx.lineTo(-332, 48);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        // Armored side skirts & tracks with 6 road wheels
+        ctx.fillStyle = '#1f2937';
+        ctx.fillRect(-325, 34, 650, 22);
+        for (let wx = -275; wx <= 275; wx += 110) {
+          ctx.fillStyle = '#111827';
+          ctx.beginPath(); ctx.arc(wx, 76, 44, 0, Math.PI * 2); ctx.fill();
+          ctx.strokeStyle = '#334155'; ctx.lineWidth = 3; ctx.stroke();
+          ctx.fillStyle = '#374151';
+          ctx.beginPath(); ctx.arc(wx, 76, 17, 0, Math.PI * 2); ctx.fill();
+        }
+        // Cast turret + 125mm smoothbore gun + APS pods
+        ctx.fillStyle = '#252e23';
+        ctx.strokeStyle = '#18181b';
+        ctx.beginPath();
+        ctx.moveTo(-125, -48); ctx.lineTo(-78, -118); ctx.lineTo(92, -118); ctx.lineTo(135, -48);
+        ctx.closePath(); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = '#1f2937';
+        ctx.fillRect(118, -92, 245, 13);
+        ctx.fillRect(215, -96, 36, 21);
+        ctx.fillStyle = prop.apsCd <= 0 ? '#22c55e' : '#ef4444';
+        ctx.fillRect(-95, -126, 22, 10);
+        // Kontakt-5 ERA bricks along hull & turret front
+        const eraLeft = prop.eraBlocks || 0;
+        for (let eb = 0; eb < eraLeft; eb++) {
+          ctx.fillStyle = '#3f4d3b';
+          ctx.strokeStyle = '#0f172a';
+          ctx.lineWidth = 1.5;
+          const ex = eb < 4 ? (140 + eb * 44) : (68 + (eb - 4) * 34);
+          const ey = eb < 4 ? -42 : -106;
+          ctx.fillRect(ex, ey, 36, 16);
+          ctx.strokeRect(ex, ey, 36, 16);
+        }
+        if (prop.occupantIds?.length > 0) {
+          ctx.fillStyle = '#38bdf8';
+          ctx.font = '700 12px monospace';
+          ctx.textAlign = 'center';
+          ctx.fillText(`ЭКИПАЖ [A/D ЛКМ] ДЗ:${eraLeft}`, 0, -138);
+        }
+      } else if (prop.vehicleType === 'btr') {
         // Detailed Full-Scale BTR-80 (680x245) — taller & much longer than a soldier
         ctx.fillStyle = prop.color;
         ctx.strokeStyle = '#18181b';
@@ -893,6 +955,115 @@ export function renderWorld(ctx, world) {
     ctx.fillStyle = '#fbbf24';
     ctx.textAlign = 'center';
     ctx.fillText('ПАУЗА [P]', 70, 69);
+    ctx.restore();
+  }
+
+  // Dense Smoke Screens, Attack Helicopters & Thermal Overlay
+  ctx.save();
+  ctx.translate(camera.x + shakeX, camera.y + shakeY);
+  ctx.scale(camera.zoom, camera.zoom);
+
+  if (world.smokes) {
+    for (const sm of world.smokes) {
+      const alpha = Math.min(0.84, (sm.life / sm.maxLife) * 1.35);
+      const grad = ctx.createRadialGradient(sm.x, sm.y, sm.r * 0.12, sm.x, sm.y, sm.r);
+      grad.addColorStop(0, `rgba(226, 232, 240, ${alpha})`);
+      grad.addColorStop(0.65, `rgba(148, 163, 184, ${alpha * 0.8})`);
+      grad.addColorStop(1, 'rgba(100, 116, 139, 0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(sm.x, sm.y, sm.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  if (world.helicopters) {
+    for (const h of world.helicopters) {
+      ctx.save();
+      ctx.translate(h.x, h.y);
+      const dir = h.facing || 1;
+      ctx.scale(dir, 1);
+      ctx.rotate((h.tilt || 0) * dir);
+      ctx.fillStyle = '#334155';
+      ctx.fillRect(-105, -8, 72, 11);
+      ctx.fillRect(-110, -24, 12, 22);
+      ctx.fillStyle = '#3f4d3b';
+      ctx.strokeStyle = '#18181b';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(-40, -18); ctx.lineTo(35, -18); ctx.lineTo(74, 4); ctx.lineTo(52, 20); ctx.lineTo(-42, 18);
+      ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = 'rgba(56, 189, 248, 0.55)';
+      ctx.beginPath(); ctx.moveTo(14, -15); ctx.lineTo(52, -3); ctx.lineTo(44, 5); ctx.lineTo(14, 5); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = '#1f2937';
+      ctx.fillRect(-10, 4, 28, 8);
+      ctx.fillRect(0, 10, 22, 9);
+      ctx.fillRect(58, 12, 24, 4);
+      const rSpan = 92 * Math.abs(Math.sin(h.rotorPhase || 0));
+      ctx.strokeStyle = 'rgba(226, 232, 240, 0.75)';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath(); ctx.moveTo(-rSpan, -28); ctx.lineTo(rSpan, -28); ctx.stroke();
+      ctx.fillStyle = '#1e293b'; ctx.fillRect(-4, -28, 8, 12);
+      ctx.restore();
+      ctx.fillStyle = 'rgba(0,0,0,0.6)';
+      ctx.fillRect(h.x - 36, h.y - 42, 72, 4);
+      ctx.fillStyle = '#22c55e';
+      ctx.fillRect(h.x - 36, h.y - 42, 72 * Math.max(0, h.hp / h.maxHp), 4);
+    }
+  }
+
+  if (world.thermalMode) {
+    ctx.globalCompositeOperation = 'lighter';
+    for (const p of world.people) {
+      if (p.inVehicleId != null || p.consciousness === 'dead') continue;
+      const ch = p.pts.chest;
+      const g = ctx.createRadialGradient(ch.x, ch.y, 4, ch.x, ch.y, 56);
+      g.addColorStop(0, 'rgba(254, 249, 195, 0.65)');
+      g.addColorStop(0.5, 'rgba(249, 115, 22, 0.32)');
+      g.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = g;
+      ctx.beginPath(); ctx.arc(ch.x, ch.y, 56, 0, Math.PI * 2); ctx.fill();
+    }
+    for (const d of world.drones) {
+      const g = ctx.createRadialGradient(d.x, d.y, 3, d.x, d.y, 34);
+      g.addColorStop(0, 'rgba(255, 255, 255, 0.7)');
+      g.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = g;
+      ctx.beginPath(); ctx.arc(d.x, d.y, 34, 0, Math.PI * 2); ctx.fill();
+    }
+    for (const prp of world.props) {
+      if (prp.material !== 'vehicle' && prp.material !== 'barrel') continue;
+      const g = ctx.createRadialGradient(prp.x, prp.y, 12, prp.x, prp.y, prp.w * 0.45);
+      g.addColorStop(0, 'rgba(251, 146, 60, 0.35)');
+      g.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = g;
+      ctx.beginPath(); ctx.arc(prp.x, prp.y, prp.w * 0.45, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.globalCompositeOperation = 'source-over';
+  }
+  ctx.restore();
+
+  if (world.thermalMode) {
+    ctx.save();
+    ctx.fillStyle = 'rgba(249, 115, 22, 0.16)';
+    ctx.strokeStyle = 'rgba(249, 115, 22, 0.65)';
+    ctx.fillRect(14, 14, 150, 26);
+    ctx.strokeRect(14, 14, 150, 26);
+    ctx.font = '700 11px monospace';
+    ctx.fillStyle = '#fed7aa';
+    ctx.fillText('ТЕПЛОВИЗОР [N]', 24, 31);
+    ctx.restore();
+  }
+
+  if (world.waveMode) {
+    ctx.save();
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
+    ctx.strokeStyle = 'rgba(239, 68, 68, 0.65)';
+    ctx.fillRect(vw - 230, 14, 214, 28);
+    ctx.strokeRect(vw - 230, 14, 214, 28);
+    ctx.font = '700 11px monospace';
+    ctx.fillStyle = '#fca5a5';
+    ctx.fillText(`ВОЛНА #${world.waveNumber} | След: ${Math.ceil(world.waveTimer)}с`, vw - 220, 32);
     ctx.restore();
   }
 }

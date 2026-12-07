@@ -230,6 +230,21 @@ export const PROP_TEMPLATES = [
     desc: 'Полноразмерный БТР-80 (выше роста бойца): держит автоматы, пробивается .50 BMG / РПГ / FPV.'
   },
   {
+    id: 'tank_t72',
+    name: 'Танк Т-72Б3 (ДЗ + КАЗ)',
+    tag: 'Танк Кл. 6',
+    w: 740,
+    h: 255,
+    hp: 6500,
+    material: 'vehicle',
+    vehicleType: 'tank',
+    eraBlocks: 6,
+    penetrationCost: 9.0,
+    energyMult: 0.12,
+    color: '#2e382c',
+    desc: 'Тяжёлый танк: 125-мм ОФС пушка, блоки динамической защиты (ДЗ) и КАЗ «Арена» против FPV/ПТУР.'
+  },
+  {
     id: 'zu23',
     name: 'Зенитка ЗУ-23-2 (ПВО)',
     tag: 'ПВО-ЗУ',
@@ -324,7 +339,35 @@ export const PROP_TEMPLATES = [
     penetrationCost: 1.8,
     energyMult: 0.5,
     color: '#784e2a',
-    desc: 'Деревянный строительный настил для мостиков, переходов и баррикад.'
+    desc: 'Деревянный строительный настил для мостиков, переходов и баррикад (ИИ поднимается на этажи).'
+  },
+  {
+    id: 'stamp_house2',
+    name: 'Штамп: Дом 2 этажа',
+    tag: 'Штамп',
+    w: 220,
+    h: 280,
+    hp: 1000,
+    material: 'concrete',
+    isStamp: true,
+    penetrationCost: 4.0,
+    energyMult: 0.3,
+    color: '#475569',
+    desc: 'Готовый 2-этажный дом с окнами, лестницей и мешками на крыше (спавн одним кликом [E]).'
+  },
+  {
+    id: 'stamp_bunker',
+    name: 'Штамп: Бетонный ДОТ',
+    tag: 'Штамп',
+    w: 200,
+    h: 145,
+    hp: 1600,
+    material: 'concrete',
+    isStamp: true,
+    penetrationCost: 5.0,
+    energyMult: 0.25,
+    color: '#334155',
+    desc: 'Укреплённый бетонный ДОТ с амбразурой, мешками с песком и ящиком БК (спавн [E]).'
   }
 ];
 
@@ -639,6 +682,9 @@ export function createProp(templateId, x, y, world = null) {
     angle: 0,
     vrot: 0,
     maxHp: tpl.hp,
+    eraBlocks: tpl.eraBlocks || 0,
+    maxEraBlocks: tpl.eraBlocks || 0,
+    apsCd: 0,
     body,
     _prevVy: 0,
   };
@@ -649,6 +695,35 @@ export function createProp(templateId, x, y, world = null) {
     Matter.Composite.add(world.matterEngine.world, body);
   }
   return prop;
+}
+
+export function spawnBuildingStamp(stampId, x, y, world) {
+  const floorY = world?.floorY || 1000;
+  const baseY = Math.min(floorY, Math.max(240, y + 60));
+  let items = [];
+  if (stampId === 'stamp_house2') {
+    items = buildBuilding(x, baseY, 2, 1);
+    items.push({ tpl: 'stair_ramp', x: x - 140, y: baseY - 12 });
+  } else if (stampId === 'stamp_bunker') {
+    items = [
+      { tpl: 'concrete_pillar', x: x - 76, y: baseY - 72 },
+      { tpl: 'concrete_pillar', x: x + 76, y: baseY - 72 },
+      { tpl: 'roof_slab', x: x, y: baseY - 155 },
+      { tpl: 'sandbag_wall', x: x - 35, y: baseY - 22 },
+      { tpl: 'sandbag_wall', x: x + 35, y: baseY - 22 },
+      { tpl: 'ammo_crate', x: x, y: baseY - 56 },
+    ];
+  }
+  const created = [];
+  for (const it of items) {
+    const p = createProp(it.tpl, it.x, it.y, world);
+    if (p) {
+      world.props.push(p);
+      created.push(p);
+    }
+  }
+  if (created.length > 0) weldBuildingProps(world);
+  return created;
 }
 
 export function removePropBody(prop, world) {
