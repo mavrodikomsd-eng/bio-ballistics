@@ -356,9 +356,9 @@ export class SoundEngine {
     shLfo.type = 'square';
     shLfo.frequency.setValueAtTime(27, now);
     const shLfoGain = this.ctx.createGain();
-    shLfoGain.gain.setValueAtTime(0.028, now);
+    shLfoGain.gain.setValueAtTime(135, now);
     shLfo.connect(shLfoGain);
-    shLfoGain.connect(shGain.gain);
+    shLfoGain.connect(shFilter.frequency);
 
     shOsc.connect(shFilter);
     shFilter.connect(shGain);
