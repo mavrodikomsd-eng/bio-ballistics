@@ -767,7 +767,7 @@ export function renderWorld(ctx, world) {
       ctx.lineTo(prop.w * 0.12, -prop.h * 0.22);
       ctx.stroke();
     }
-    if (prop.bulletHoles) {
+    if (prop.bulletHoles && camera.zoom >= 0.42) {
       ctx.fillStyle = 'rgba(10, 12, 16, 0.78)';
       for (const h of prop.bulletHoles) {
         ctx.beginPath();
@@ -867,23 +867,25 @@ export function renderWorld(ctx, world) {
   }
 
   // Brass shell casings
-  for (const c of world.casings) {
-    ctx.save();
-    ctx.translate(c.x, c.y);
-    ctx.rotate(c.rot);
-    ctx.fillStyle = c.red ? '#dc2626' : '#d4a338';
-    ctx.fillRect(-3, -1.2, 6, 2.4);
-    ctx.restore();
-  }
+  if (camera.zoom >= 0.42) {
+    for (const c of world.casings) {
+      ctx.save();
+      ctx.translate(c.x, c.y);
+      ctx.rotate(c.rot);
+      ctx.fillStyle = c.red ? '#dc2626' : '#d4a338';
+      ctx.fillRect(-3, -1.2, 6, 2.4);
+      ctx.restore();
+    }
 
-  // Falling empty magazines
-  for (const m of world.mags) {
-    ctx.save();
-    ctx.translate(m.x, m.y);
-    ctx.rotate(m.rot);
-    ctx.fillStyle = '#5c2614';
-    ctx.fillRect(-3, -6, 6, 12);
-    ctx.restore();
+    // Falling empty magazines
+    for (const m of world.mags) {
+      ctx.save();
+      ctx.translate(m.x, m.y);
+      ctx.rotate(m.rot);
+      ctx.fillStyle = '#5c2614';
+      ctx.fillRect(-3, -6, 6, 12);
+      ctx.restore();
+    }
   }
 
   // Multi-stage Explosion Fireballs, Core Flash & Shockwave Rings

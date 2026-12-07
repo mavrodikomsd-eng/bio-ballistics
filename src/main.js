@@ -1022,7 +1022,7 @@ function populateSelectors() {
   if (mapSel) {
     mapSel.innerHTML = MAP_PRESETS.map((m) => `<option value="${m.id}">${m.name}</option>`).join('');
     mapSel.value = world.mapPresetId;
-    mapSel.onchange = () => loadMapPreset(mapSel.value);
+    mapSel.onchange = () => { loadMapPreset(mapSel.value); mapSel.blur(); };
   }
   const firearms = WEAPONS.filter((w) => w.kind === 'firearm');
   const optsHtml = firearms.map((w) => `<option value="${w.id}">${w.name}</option>`).join('');
@@ -1032,18 +1032,18 @@ function populateSelectors() {
   if (blueSel) {
     blueSel.innerHTML = optsHtml;
     blueSel.value = world.npcWeaponBlue;
-    blueSel.onchange = () => { world.npcWeaponBlue = blueSel.value; };
+    blueSel.onchange = () => { world.npcWeaponBlue = blueSel.value; blueSel.blur(); };
   }
   if (redSel) {
     redSel.innerHTML = optsHtml;
     redSel.value = world.npcWeaponRed;
-    redSel.onchange = () => { world.npcWeaponRed = redSel.value; };
+    redSel.onchange = () => { world.npcWeaponRed = redSel.value; redSel.blur(); };
   }
   const gearSel = document.getElementById('npc-gear-preset');
   if (gearSel) {
     gearSel.innerHTML = GEAR_PRESETS.map((g) => `<option value="${g.id}">${g.name}</option>`).join('');
     gearSel.value = world.npcGearPreset;
-    gearSel.onchange = () => { world.npcGearPreset = gearSel.value; };
+    gearSel.onchange = () => { world.npcGearPreset = gearSel.value; gearSel.blur(); };
   }
   if (subSel) {
     subSel.innerHTML = optsHtml;
@@ -1056,6 +1056,7 @@ function populateSelectors() {
         p.aiReloadTimer = 0;
         world.log(`#${p.id}: выдано оружие "${w?.name || subSel.value}".`);
       }
+      subSel.blur();
     };
   }
   const droneBtn = document.getElementById('btn-drone-mode');
@@ -1068,7 +1069,7 @@ function populateSelectors() {
   }
   const droneTargetSel = document.getElementById('drone-target-faction');
   if (droneTargetSel) {
-    droneTargetSel.onchange = () => { world.droneTargetFaction = droneTargetSel.value; };
+    droneTargetSel.onchange = () => { world.droneTargetFaction = droneTargetSel.value; droneTargetSel.blur(); };
   }
   const droneDemoBtn = document.getElementById('btn-drone-demo');
   if (droneDemoBtn) {
@@ -1543,7 +1544,7 @@ canvas.addEventListener('wheel', (e) => {
   const wx = (sx - world.camera.x) / world.camera.zoom;
   const wy = (sy - world.camera.y) / world.camera.zoom;
   const factor = e.deltaY < 0 ? 1.14 : 0.88;
-  world.camera.zoom = Math.max(0.3, Math.min(4.0, world.camera.zoom * factor));
+  world.camera.zoom = Math.max(0.16, Math.min(4.0, world.camera.zoom * factor));
   world.camera.x = sx - wx * world.camera.zoom;
   world.camera.y = sy - wy * world.camera.zoom;
 }, { passive: false });
@@ -2117,6 +2118,8 @@ function tick(now) {
       // Check prop collisions (wood penetration, concrete, steel reflection ricochet, glass, barrel)
       let hitProp = false;
       for (const prp of world.props) {
+        const rLim = (prp.w + prp.h) * 0.55;
+        if (Math.abs(pr.x - prp.x) > rLim || Math.abs(pr.y - prp.y) > rLim) continue;
         const a = prp.angle || 0;
         const cos = Math.cos(-a);
         const sin = Math.sin(-a);
