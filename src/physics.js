@@ -215,24 +215,29 @@ export function stepRagdoll(person, dt, world) {
         const dy = (ty - pt.y) * k;
         pt.x += dx;
         pt.y += dy;
-        pt.ox += dx * 0.72;
-        pt.oy += dy * 0.72;
+        pt.ox += dx * 0.86;
+        pt.oy += dy * 0.86;
       };
 
-      const baseX = baseAnchorX + person.walkDir * 44 * dt;
+      const baseX = baseAnchorX + person.walkDir * 52 * dt;
       const stanceHalf = 11;
 
       if (person.walkDir !== 0) {
-        const stride = Math.sin(person.animPhase * 2.5) * 11;
-        steer(person.pts.footL, baseX - stanceHalf + stride, supportY - 6, 0.25);
-        steer(person.pts.footR, baseX + stanceHalf - stride, supportY - 6, 0.25);
+        const step = person.animPhase * 3.0 * Math.sign(person.walkDir);
+        const sxL = Math.sin(step) * 16;
+        const syL = Math.max(0, Math.cos(step)) * 7;
+        const sxR = -sxL;
+        const syR = Math.max(0, -Math.cos(step)) * 7;
+        steer(person.pts.footL, baseX - 5 + sxL, supportY - 6 - syL, 0.28);
+        steer(person.pts.footR, baseX + 5 + sxR, supportY - 6 - syR, 0.28);
+        steer(person.pts.kneeL, baseX - 4 + sxL * 0.55 + dir * 6, supportY - 40 + crouch * 0.4 - syL * 0.5, 0.24);
+        steer(person.pts.kneeR, baseX + 4 + sxR * 0.55 + dir * 6, supportY - 40 + crouch * 0.4 - syR * 0.5, 0.24);
       } else {
         steer(person.pts.footL, baseX - stanceHalf, supportY - 6, 0.28);
         steer(person.pts.footR, baseX + stanceHalf, supportY - 6, 0.28);
+        steer(person.pts.kneeL, baseX - stanceHalf + dir * 4, supportY - 40 + crouch * 0.4, 0.22);
+        steer(person.pts.kneeR, baseX + stanceHalf + dir * 4, supportY - 40 + crouch * 0.4, 0.22);
       }
-
-      steer(person.pts.kneeL, baseX - stanceHalf + dir * 3, supportY - 40 + crouch * 0.4, 0.2);
-      steer(person.pts.kneeR, baseX + stanceHalf + dir * 3, supportY - 40 + crouch * 0.4, 0.2);
       steer(person.pts.pelvis, baseX, supportY - 76 + crouch, 0.26);
       steer(person.pts.abdomen, baseX + lean * 0.4, supportY - 96 + crouch, 0.24);
       steer(person.pts.chest, baseX + lean * 0.8 + swayX + painTremor, supportY - 120 + crouch + breathY, 0.26);
@@ -308,51 +313,67 @@ export function stepRagdoll(person, dt, world) {
         const impactVy = p.y - p.oy;
         p.y = world.floorY - p.r;
         p.ox = p.x - (p.x - p.ox) * 0.72; // ground friction
-        if (impactVy > 13 && world.onHardImpact) {
+        if (impactVy > 22 && world.onHardImpact) {
           world.onHardImpact(person, key, impactVy);
         }
       }
       if (p.x < 20 + p.r) p.x = 20 + p.r;
       if (p.x > world.width - 20 - p.r) p.x = world.width - 20 - p.r;
       if (p.y < 20 + p.r) p.y = 20 + p.r;
+    }
+  }
 
-      // Collide ragdoll nodes against world props (supports rotated OBB props!)
-      if (world.props) {
-        for (const prp of world.props) {
-          if (prp.material === 'net') continue;
-          const a = prp.angle || 0;
-          const cos = Math.cos(-a);
-          const sin = Math.sin(-a);
-          const rx = p.x - prp.x;
-          const ry = p.y - prp.y;
-          const lx = rx * cos - ry * sin;
-          const ly = rx * sin + ry * cos;
+  // Collide ragdoll nodes against world props once per step (supports rotated OBB + stair_ramp!)
+  if (world.props) {
+    for (const key of Object.keys(person.pts)) {
+      const p = person.pts[key];
+      for (const prp of world.props) {
+        if (prp.material === 'net') continue;
+        if (Math.abs(p.x - prp.x) > prp.w + 30 || Math.abs(p.y - prp.y) > prp.h + 30) continue;
+        const a = prp.angle || 0;
+        const cos = Math.cos(-a);
+        const sin = Math.sin(-a);
+        const rx = p.x - prp.x;
+        const ry = p.y - prp.y;
+        const lx = rx * cos - ry * sin;
+        const ly = rx * sin + ry * cos;
 
-          const hw = prp.w * 0.5 + p.r;
-          const hh = prp.h * 0.5 + p.r;
-          const ox = hw - Math.abs(lx);
-          const oy = hh - Math.abs(ly);
-          if (ox > 0 && oy > 0) {
-            let pushLx = 0;
-            let pushLy = 0;
-            if (ox < oy) {
-              const sx = lx >= 0 ? 1 : -1;
-              pushLx = sx * ox;
-              if (prp.material === 'wood' || prp.material === 'barrel' || prp.material === 'ammo') {
-                prp.vx -= sx * 10;
-                prp.vrot = (prp.vrot || 0) + sx * (ly / (prp.h || 40)) * 0.4;
-              }
-            } else {
-              const sy = ly >= 0 ? 1 : -1;
-              pushLy = sy * oy;
+        if (prp.id === 'stair_ramp') {
+          if (Math.abs(lx) <= prp.w * 0.5 && Math.abs(ly) <= prp.h * 0.5 + p.r) {
+            const t = Math.max(0, Math.min(1, (lx + prp.w * 0.5) / prp.w));
+            const slopeY = prp.y + prp.h * 0.5 - t * prp.h;
+            if (p.y > slopeY - p.r) {
+              p.y = slopeY - p.r;
+              p.oy = p.y - (p.y - p.oy) * 0.5;
             }
-            const cosW = Math.cos(a);
-            const sinW = Math.sin(a);
-            p.x += pushLx * cosW - pushLy * sinW;
-            p.y += pushLx * sinW + pushLy * cosW;
-            p.ox = p.x - (p.x - p.ox) * 0.65;
-            p.oy = p.y - (p.y - p.oy) * 0.65;
           }
+          continue;
+        }
+
+        const hw = prp.w * 0.5 + p.r;
+        const hh = prp.h * 0.5 + p.r;
+        const ox = hw - Math.abs(lx);
+        const oy = hh - Math.abs(ly);
+        if (ox > 0 && oy > 0) {
+          let pushLx = 0;
+          let pushLy = 0;
+          if (ox < oy) {
+            const sx = lx >= 0 ? 1 : -1;
+            pushLx = sx * ox;
+            if (prp.material === 'wood' || prp.material === 'barrel' || prp.material === 'ammo') {
+              prp.vx -= sx * 10;
+              prp.vrot = (prp.vrot || 0) + sx * (ly / (prp.h || 40)) * 0.4;
+            }
+          } else {
+            const sy = ly >= 0 ? 1 : -1;
+            pushLy = sy * oy;
+          }
+          const cosW = Math.cos(a);
+          const sinW = Math.sin(a);
+          p.x += pushLx * cosW - pushLy * sinW;
+          p.y += pushLx * sinW + pushLy * cosW;
+          p.ox = p.x - (p.x - p.ox) * 0.65;
+          p.oy = p.y - (p.y - p.oy) * 0.65;
         }
       }
     }

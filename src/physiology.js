@@ -616,16 +616,24 @@ export function stepCombatAI(person, allPeople, dt, world) {
     }
   }
 
-  // Aim right arm (elbowR + handR) parallel toward target chest / drone
+  // Aim both arms naturally along weapon grip (handR) & forend (handL)
   const shoulder = person.pts.neck;
   const dx = targetX - shoulder.x;
   const dy = targetY - shoulder.y;
   const angle = Math.atan2(dy, dx);
+  const cosA = Math.cos(angle);
+  const sinA = Math.sin(angle);
   person.aimAngle = angle;
-  person.pts.elbowR.x += (shoulder.x + Math.cos(angle) * 26 - person.pts.elbowR.x) * 0.35;
-  person.pts.elbowR.y += (shoulder.y + Math.sin(angle) * 26 - person.pts.elbowR.y) * 0.35;
-  person.pts.handR.x += (shoulder.x + Math.cos(angle) * 48 - person.pts.handR.x) * 0.38;
-  person.pts.handR.y += (shoulder.y + Math.sin(angle) * 48 - person.pts.handR.y) * 0.38;
+  person.pts.elbowR.x += (shoulder.x + cosA * 14 - person.pts.elbowR.x) * 0.35;
+  person.pts.elbowR.y += (shoulder.y + 8 + sinA * 14 - person.pts.elbowR.y) * 0.35;
+  person.pts.handR.x += (shoulder.x + cosA * 26 - person.pts.handR.x) * 0.42;
+  person.pts.handR.y += (shoulder.y + 4 + sinA * 26 - person.pts.handR.y) * 0.42;
+  if (!person.aiState.startsWith('Самопомощь') && !person.aiState.startsWith('Ошибка')) {
+    person.pts.elbowL.x += (shoulder.x + cosA * 26 - person.pts.elbowL.x) * 0.32;
+    person.pts.elbowL.y += (shoulder.y + 10 + sinA * 26 - person.pts.elbowL.y) * 0.32;
+    person.pts.handL.x += (shoulder.x + cosA * 46 - person.pts.handL.x) * 0.38;
+    person.pts.handL.y += (shoulder.y + 4 + sinA * 46 - person.pts.handL.y) * 0.38;
+  }
 
   person.aiFireCooldown -= dt;
   if (person.aiFireCooldown <= 0 && clearShot) {

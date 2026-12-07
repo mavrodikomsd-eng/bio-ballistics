@@ -198,6 +198,7 @@ export function renderWorld(ctx, world) {
       ctx.rotate(d.angle);
 
       if (d.type === 'shahed') {
+        ctx.scale(2.15, 2.15);
         // Realistic Shahed-136 / Geran-2 delta wing
         ctx.fillStyle = '#272c35';
         ctx.strokeStyle = '#64748b';
@@ -232,6 +233,7 @@ export function renderWorld(ctx, world) {
         ctx.lineTo(-22, 8 * Math.sin(d.rotorPhase));
         ctx.stroke();
       } else if (d.type === 'lancet') {
+        ctx.scale(1.75, 1.75);
         // Lancet loitering munition with double X-wings + optical seeker nose
         ctx.fillStyle = '#334155';
         ctx.strokeStyle = '#94a3b8';
@@ -252,7 +254,8 @@ export function renderWorld(ctx, world) {
         ctx.moveTo(-10, 0); ctx.lineTo(-17, -10);
         ctx.moveTo(-10, 0); ctx.lineTo(-17, 10);
         ctx.stroke();
-      } else if (d.type === 'heavy_hex') {
+      } else if (d.type === 'heavy_hex' || d.type === 'cluster_hex') {
+        ctx.scale(1.45, 1.45);
         // Heavy Hexacopter (Baba-Yaga)
         ctx.rotate(-d.angle * 0.8);
         ctx.fillStyle = '#18181b';
@@ -284,9 +287,10 @@ export function renderWorld(ctx, world) {
           ctx.fill();
         }
       } else {
-        // Realistic Carbon FPV Quadcopter (Kamikaze / VOG-drop)
+        // Realistic Carbon FPV Quadcopter (Kamikaze / VOG-drop / Fiber-optic)
         const tilt = Math.max(-0.55, Math.min(0.55, d.vx * 0.0012));
         ctx.rotate(-d.angle + tilt);
+        ctx.scale(0.82, 0.82);
         // Carbon arms + motors
         ctx.strokeStyle = '#334155';
         ctx.lineWidth = 2.2;
@@ -1177,6 +1181,7 @@ function renderPhysicalGuns(ctx, world) {
       ctx.translate(gun.x - Math.cos(angle) * recoil, gun.y - Math.sin(angle) * recoil);
       ctx.rotate(angle);
       if (flip < 0) ctx.scale(1, -1);
+      if (isHeld) ctx.translate(6, -2);
       drawWeaponShape(ctx, gun.weaponId, hasSup, hasOptic, gun.boltOffset || 0, gun.muzzleFlash || 0);
       ctx.restore();
     }
@@ -2158,6 +2163,7 @@ function renderPerson(ctx, person, world) {
     ctx.translate(h.x, h.y);
     ctx.rotate(armAngle);
     if (flip < 0) ctx.scale(1, -1);
+    ctx.translate(6, -2);
     drawWeaponShape(ctx, person.weaponId || 'ak74', false, false, person.boltOffset || 0, person.muzzleFlash || 0);
     ctx.restore();
   }
