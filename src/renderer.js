@@ -1,44 +1,4 @@
-let _patternsCache = null;
-function getTextures(ctx) {
-  if (_patternsCache) return _patternsCache;
-  const makePattern = (w, h, drawFn) => {
-    const c = document.createElement('canvas');
-    c.width = w;
-    c.height = h;
-    drawFn(c.getContext('2d'), w, h);
-    return ctx.createPattern(c, 'repeat');
-  };
-  const concrete = makePattern(32, 32, (p, w, h) => {
-    p.fillStyle = '#4f5660';
-    p.fillRect(0, 0, w, h);
-    for (let i = 0; i < 24; i++) {
-      p.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.09)';
-      p.fillRect((i * 7) % w, (i * 11) % h, 2, 2);
-    }
-  });
-  const wood = makePattern(32, 32, (p, w, h) => {
-    p.fillStyle = '#784e2a';
-    p.fillRect(0, 0, w, h);
-    p.strokeStyle = 'rgba(30, 15, 5, 0.22)';
-    p.lineWidth = 1;
-    for (let y = 4; y < h; y += 6) {
-      p.beginPath(); p.moveTo(0, y); p.lineTo(w, y + ((y % 12) ? 1 : -1)); p.stroke();
-    }
-  });
-  const brick = makePattern(24, 16, (p, w, h) => {
-    p.fillStyle = '#7c3a2d';
-    p.fillRect(0, 0, w, h);
-    p.strokeStyle = 'rgba(203, 213, 225, 0.25)';
-    p.lineWidth = 1;
-    p.beginPath();
-    p.moveTo(0, 8); p.lineTo(w, 8);
-    p.moveTo(0, 0); p.lineTo(0, 8);
-    p.moveTo(12, 8); p.lineTo(12, 16);
-    p.stroke();
-  });
-  _patternsCache = { concrete, wood, brick };
-  return _patternsCache;
-}
+import { getTextures } from './textures.js';
 
 export function renderWorld(ctx, world) {
   const textures = getTextures(ctx);
@@ -46,9 +6,37 @@ export function renderWorld(ctx, world) {
   const vw = world.viewWidth || width;
   const vh = world.viewHeight || world.height;
 
-  // Background (outside camera transform)
-  ctx.fillStyle = world.thermalMode ? '#040a1a' : xrayMode ? '#04080f' : '#0a0d12';
-  ctx.fillRect(0, 0, vw, vh);
+  // Background & parallax skyline (outside camera transform)
+  if (world.thermalMode) {
+    ctx.fillStyle = '#040a1a';
+    ctx.fillRect(0, 0, vw, vh);
+  } else if (xrayMode) {
+    ctx.fillStyle = '#04080f';
+    ctx.fillRect(0, 0, vw, vh);
+  } else {
+    const sky = ctx.createLinearGradient(0, 0, 0, vh);
+    if (world.nightMode) {
+      sky.addColorStop(0, '#020510');
+      sky.addColorStop(1, '#081024');
+    } else {
+      sky.addColorStop(0, '#080d16');
+      sky.addColorStop(1, '#121a28');
+    }
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, vw, vh);
+
+    // Distant parallax industrial / city silhouette
+    const pxOffset = (camera.x * 0.18) % 420;
+    const horizonY = Math.max(vh * 0.45, Math.min(vh * 0.92, floorY * camera.zoom + camera.y));
+    ctx.fillStyle = world.nightMode ? 'rgba(6, 10, 22, 0.85)' : 'rgba(15, 23, 42, 0.55)';
+    for (let sx = pxOffset - 420; sx < vw + 420; sx += 140) {
+      const idx = Math.abs(Math.round((sx - pxOffset) / 140));
+      const bh = 38 + ((idx * 53) % 85);
+      const bw = 62 + ((idx * 31) % 46);
+      ctx.fillRect(sx, horizonY - bh, bw, bh + vh);
+      if (idx % 3 === 0) ctx.fillRect(sx + bw * 0.45, horizonY - bh - 26, 7, 26);
+    }
+  }
 
   ctx.save();
   const shakeX = world.cameraShake ? (Math.random() - 0.5) * world.cameraShake : 0;
@@ -93,7 +81,7 @@ export function renderWorld(ctx, world) {
   ctx.stroke();
 
   // Floor
-  ctx.fillStyle = '#11161f';
+  ctx.fillStyle = textures.asphalt || '#11161f';
   ctx.fillRect(-400, floorY, width + 800, 500);
   ctx.strokeStyle = '#2d3748';
   ctx.lineWidth = 2 / camera.zoom;
@@ -633,24 +621,42 @@ export function renderWorld(ctx, world) {
         ctx.fillRect(-35, -prop.h * 0.5 - 12, 70 * Math.max(0, dmgPct), 4);
       }
     } else if (prop.material === 'artillery') {
-      // 82mm Mortar position
-      ctx.fillStyle = '#1e293b';
-      ctx.fillRect(-32, prop.h * 0.5 - 10, 64, 10); // baseplate
-      const aim = prop.turretAngle ?? -1.15;
-      ctx.strokeStyle = '#64748b';
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.moveTo(14, prop.h * 0.5 - 8);
-      ctx.lineTo(2, -10);
-      ctx.stroke(); // bipod
-      ctx.save();
-      ctx.translate(-12, prop.h * 0.5 - 10);
-      ctx.rotate(aim);
-      ctx.fillStyle = '#334155';
-      ctx.fillRect(0, -5, 58, 10); // mortar tube
-      ctx.fillStyle = '#0f172a';
-      ctx.fillRect(54, -6, 6, 12);
-      ctx.restore();
+      if (prop.id === 'ags17') {
+        ctx.strokeStyle = '#475569';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.moveTo(-22, prop.h * 0.5); ctx.lineTo(0, 0); ctx.lineTo(22, prop.h * 0.5);
+        ctx.stroke();
+        const aim = prop.turretAngle ?? -0.25;
+        ctx.save();
+        ctx.translate(0, -4);
+        ctx.rotate(aim);
+        ctx.fillStyle = '#364134';
+        ctx.fillRect(-16, -8, 36, 14);
+        ctx.fillStyle = '#1e293b';
+        ctx.fillRect(18, -4, 24, 6);
+        ctx.fillStyle = '#784e2a';
+        ctx.fillRect(-10, 4, 16, 12);
+        ctx.restore();
+      } else {
+        ctx.fillStyle = '#1e293b';
+        ctx.fillRect(-32, prop.h * 0.5 - 10, 64, 10);
+        const aim = prop.turretAngle ?? -1.15;
+        ctx.strokeStyle = '#64748b';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(14, prop.h * 0.5 - 8);
+        ctx.lineTo(2, -10);
+        ctx.stroke();
+        ctx.save();
+        ctx.translate(-12, prop.h * 0.5 - 10);
+        ctx.rotate(aim);
+        ctx.fillStyle = '#334155';
+        ctx.fillRect(0, -5, 58, 10);
+        ctx.fillStyle = '#0f172a';
+        ctx.fillRect(54, -6, 6, 12);
+        ctx.restore();
+      }
     } else {
       ctx.fillStyle = prop.material === 'concrete' && prop.name.includes('Кирпич')
         ? textures.brick
@@ -693,10 +699,14 @@ export function renderWorld(ctx, world) {
             ctx.stroke();
           }
         } else if (prop.w > 120) {
-          // Concrete roof slab: lifting rings + exposed rebar ends + panel seams
+          // Concrete roof slab: lifting rings + exposed rebar ends + ceiling lamp
           ctx.fillStyle = '#334155';
           for (let sx = -prop.w * 0.35; sx <= prop.w * 0.35; sx += prop.w * 0.35) {
             ctx.fillRect(sx - 2, -prop.h * 0.5 + 2, 4, prop.h - 4);
+          }
+          if (prop.hp > prop.maxHp * 0.45) {
+            ctx.fillStyle = '#fef08a';
+            ctx.fillRect(-10, prop.h * 0.5, 20, 4);
           }
           ctx.strokeStyle = '#94a3b8';
           ctx.lineWidth = 1.2;
@@ -1043,7 +1053,63 @@ export function renderWorld(ctx, world) {
     }
     ctx.globalCompositeOperation = 'source-over';
   }
+  if (world.nightMode && !world.thermalMode && !xrayMode) {
+    ctx.save();
+    ctx.fillStyle = 'rgba(2, 5, 16, 0.58)';
+    ctx.fillRect(viewLeft, viewTop, viewRight - viewLeft, viewBottom - viewTop);
+    ctx.globalCompositeOperation = 'lighter';
+    for (const prp of world.props) {
+      if (prp.hp <= 0) continue;
+      if (prp.material === 'vehicle') {
+        const lx = prp.x + prp.w * 0.46;
+        const ly = prp.y - 8;
+        const g = ctx.createRadialGradient(lx + 110, ly + 10, 12, lx + 110, ly + 10, 230);
+        g.addColorStop(0, 'rgba(254, 249, 195, 0.35)');
+        g.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.moveTo(lx, ly);
+        ctx.lineTo(lx + 320, ly - 55);
+        ctx.lineTo(lx + 320, ly + 95);
+        ctx.closePath();
+        ctx.fill();
+      } else if (prp.isStructural && prp.w > 120 && prp.hp > prp.maxHp * 0.45) {
+        const g = ctx.createRadialGradient(prp.x, prp.y + 18, 6, prp.x, prp.y + 52, 115);
+        g.addColorStop(0, 'rgba(253, 224, 71, 0.28)');
+        g.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        ctx.fillStyle = g;
+        ctx.beginPath(); ctx.arc(prp.x, prp.y + 42, 115, 0, Math.PI * 2); ctx.fill();
+      }
+    }
+    for (const h of (world.helicopters || [])) {
+      const dir = h.facing || 1;
+      const g = ctx.createRadialGradient(h.x + dir * 90, h.y + 120, 15, h.x + dir * 90, h.y + 120, 260);
+      g.addColorStop(0, 'rgba(254, 249, 195, 0.28)');
+      g.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.moveTo(h.x + dir * 40, h.y + 16);
+      ctx.lineTo(h.x + dir * 260, h.y + 340);
+      ctx.lineTo(h.x - dir * 40, h.y + 340);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.restore();
+  }
   ctx.restore();
+
+  if (world.nightMode && !world.thermalMode) {
+    ctx.save();
+    ctx.fillStyle = 'rgba(30, 58, 138, 0.25)';
+    ctx.strokeStyle = 'rgba(96, 165, 250, 0.65)';
+    ctx.fillRect(14, world.thermalMode ? 46 : 14, 118, 26);
+    ctx.strokeRect(14, world.thermalMode ? 46 : 14, 118, 26);
+    ctx.font = '700 11px monospace';
+    ctx.fillStyle = '#bfdbfe';
+    ctx.fillText('НОЧЬ [M]', 24, (world.thermalMode ? 46 : 14) + 17);
+    ctx.restore();
+  }
 
   if (world.thermalMode) {
     ctx.save();

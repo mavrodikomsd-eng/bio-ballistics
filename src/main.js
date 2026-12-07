@@ -21,6 +21,8 @@ const world = {
   mapPresetId: 'range',
   xrayMode: false,
   thermalMode: false,
+  nightMode: false,
+  blueOrder: 'free', // 'free' | 'assault' | 'hold' | 'mount'
   slowMo: false,
   paused: false,
   aiCombat: true,
@@ -781,6 +783,25 @@ if (btnThermal) {
     e.target.classList.toggle('active', world.thermalMode);
   };
 }
+const btnNight = document.getElementById('btn-night');
+if (btnNight) {
+  btnNight.onclick = (e) => {
+    world.nightMode = !world.nightMode;
+    e.target.classList.toggle('active', world.nightMode);
+  };
+}
+const btnBlueOrder = document.getElementById('btn-blue-order');
+if (btnBlueOrder) {
+  const orderOrder = ['free', 'assault', 'hold', 'mount'];
+  const orderLabels = { free: 'Вольный', assault: 'Штурм', hold: 'Оборона', mount: 'По машинам' };
+  btnBlueOrder.onclick = () => {
+    const idx = (orderOrder.indexOf(world.blueOrder) + 1) % orderOrder.length;
+    world.blueOrder = orderOrder[idx];
+    btnBlueOrder.textContent = `Приказ: ${orderLabels[world.blueOrder]}`;
+    btnBlueOrder.classList.toggle('active', world.blueOrder !== 'free');
+    world.log(`Приказ отряду Синих: ${orderLabels[world.blueOrder]}.`);
+  };
+}
 const btnAirSupport = document.getElementById('btn-air-support');
 if (btnAirSupport) {
   btnAirSupport.onclick = () => {
@@ -1325,6 +1346,7 @@ window.addEventListener('keydown', (e) => {
   if (e.key === '4') setMode('med');
   if (e.code === 'KeyX') document.getElementById('btn-xray').click();
   if (e.code === 'KeyN') document.getElementById('btn-thermal')?.click();
+  if (e.code === 'KeyM') document.getElementById('btn-night')?.click();
   if (e.code === 'KeyT') document.getElementById('btn-slowmo').click();
   if (e.code === 'KeyP') document.getElementById('btn-pause').click();
   if (e.code === 'KeyR') document.getElementById('btn-clear').click();
@@ -1434,6 +1456,13 @@ function triggerPrimaryAction() {
           climbTimer: 0.42, targetX: x, targetY: y,
         });
         world.log('Пуск ПТУР «Джавелин» (атака сверху)!');
+      } else if (w.isManpads) {
+        world.grenades.push({
+          x: ox, y: oy,
+          vx: Math.cos(angle) * 760, vy: Math.sin(angle) * 760,
+          fuse: 5.5, isRpg: true, isManpads: true, impactDetonate: true,
+        });
+        world.log('Пуск ЗУР ПЗРК «Игла»!');
       } else {
         world.grenades.push({
           x: ox, y: oy,
@@ -1975,33 +2004,78 @@ function tick(now) {
       }
     }
 
-    // Autonomous 82mm mortar fires high-arc shells over buildings at distant enemies
+    // Damaged vehicles emit dark smoke
+    if (prp.material === 'vehicle' && prp.hp > 0 && prp.hp < prp.maxHp * 0.48 && dt > 0 && Math.random() < 0.16) {
+      if (world.dust.length >= 90) world.dust.shift();
+      const life = 1.2 + Math.random() * 0.8;
+      world.dust.push({
+        x: prp.x + (Math.random() - 0.5) * 35,
+        y: prp.y - prp.h * 0.25,
+        vx: (Math.random() - 0.5) * 28,
+        vy: -42 - Math.random() * 35,
+        r: 14 + Math.random() * 14,
+        dark: true,
+        life,
+        maxLife: life,
+      });
+    }
+
+    // Autonomous 82mm mortar & AGS-17 automatic grenade launcher
     if (prp.material === 'artillery' && prp.hp > 0 && dt > 0 && world.aiCombat) {
-      prp._mortarCd = (prp._mortarCd || 1.5) - dt;
-      if (prp._mortarCd <= 0) {
-        let tgt = null;
-        let bestD = 2600;
-        for (const p of world.people) {
-          if (p.consciousness === 'dead' || p.cardiacArrest || p.inVehicleId != null) continue;
-          const d = Math.abs(p.pts.chest.x - prp.x);
-          if (d > 260 && d < bestD) { bestD = d; tgt = p; }
+      if (prp.id === 'ags17') {
+        prp._agsCd = (prp._agsCd || 1.2) - dt;
+        if (prp._agsCd <= 0) {
+          let tgt = null;
+          let bestD = 1650;
+          for (const p of world.people) {
+            if (p.consciousness === 'dead' || p.cardiacArrest || p.inVehicleId != null || p.faction === 'blue') continue;
+            const d = Math.hypot(p.pts.chest.x - prp.x, p.pts.chest.y - prp.y);
+            if (d > 140 && d < bestD) { bestD = d; tgt = p; }
+          }
+          if (tgt) {
+            prp._agsCd = 2.6;
+            for (let b = 0; b < 3; b++) {
+              const tx = tgt.pts.chest.x + (Math.random() - 0.5) * 90;
+              const ty = tgt.pts.chest.y;
+              const vy = -440 - b * 35;
+              const tF = (Math.abs(vy) + Math.sqrt(vy * vy + 2 * 650 * Math.max(10, prp.y - ty))) / 650;
+              const vx = (tx - prp.x) / Math.max(0.35, tF);
+              prp.turretAngle = Math.atan2(vy, vx);
+              world.grenades.push({ x: prp.x, y: prp.y - 12, vx, vy, fuse: 4.5, impactDetonate: true });
+            }
+            world.audio.shot('rpg', false);
+            world.log(`АГС-17 #${prp.id}: очередь 3× ВОГ-17 по #${tgt.id}!`);
+          } else {
+            prp._agsCd = 0.8;
+          }
         }
-        if (tgt) {
-          prp._mortarCd = 3.2;
-          const mx = prp.x;
-          const my = prp.y - 24;
-          const vy = -820;
-          const gAcc = 650;
-          const tx = tgt.pts.chest.x + (Math.random() - 0.5) * 70;
-          const ty = tgt.pts.chest.y;
-          const tFlight = (Math.abs(vy) + Math.sqrt(vy * vy + 2 * gAcc * Math.max(10, my - ty))) / gAcc;
-          const vx = (tx - mx) / Math.max(0.5, tFlight);
-          prp.turretAngle = Math.atan2(vy, vx);
-          world.audio.shot('rpg', false);
-          world.grenades.push({ x: mx, y: my, vx, vy, fuse: 5.0, isMortar: true, impactDetonate: true });
-          world.log(`Миномёт #${prp.id}: выстрел по #${tgt.id}!`);
-        } else {
-          prp._mortarCd = 1.0;
+      } else {
+        prp._mortarCd = (prp._mortarCd || 1.5) - dt;
+        if (prp._mortarCd <= 0) {
+          let tgt = null;
+          let bestD = 2600;
+          for (const p of world.people) {
+            if (p.consciousness === 'dead' || p.cardiacArrest || p.inVehicleId != null) continue;
+            const d = Math.abs(p.pts.chest.x - prp.x);
+            if (d > 260 && d < bestD) { bestD = d; tgt = p; }
+          }
+          if (tgt) {
+            prp._mortarCd = 3.2;
+            const mx = prp.x;
+            const my = prp.y - 24;
+            const vy = -820;
+            const gAcc = 650;
+            const tx = tgt.pts.chest.x + (Math.random() - 0.5) * 70;
+            const ty = tgt.pts.chest.y;
+            const tFlight = (Math.abs(vy) + Math.sqrt(vy * vy + 2 * gAcc * Math.max(10, my - ty))) / gAcc;
+            const vx = (tx - mx) / Math.max(0.5, tFlight);
+            prp.turretAngle = Math.atan2(vy, vx);
+            world.audio.shot('rpg', false);
+            world.grenades.push({ x: mx, y: my, vx, vy, fuse: 5.0, isMortar: true, impactDetonate: true });
+            world.log(`Миномёт #${prp.id}: выстрел по #${tgt.id}!`);
+          } else {
+            prp._mortarCd = 1.0;
+          }
         }
       }
     }
@@ -2216,6 +2290,26 @@ function tick(now) {
   // Step grenades, RPG, Javelin & Mortar shells
   for (let i = world.grenades.length - 1; i >= 0; i--) {
     const g = world.grenades[i];
+    if (g.isManpads) {
+      // Homing ground-to-air missile tracks helicopters or drones
+      let airTarget = world.helicopters[0] || world.drones.find((d) => !d.dead && !d.falling);
+      if (airTarget) {
+        const dx = airTarget.x - g.x;
+        const dy = airTarget.y - g.y;
+        const dist = Math.hypot(dx, dy) || 1;
+        g.vx = (dx / dist) * 920;
+        g.vy = (dy / dist) * 920;
+        if (dist < 28) {
+          hitSomething = true;
+          if (world.helicopters.includes(airTarget)) {
+            airTarget.hp -= 520;
+            world.log('ПЗРК «Игла» попал в вертолёт Ми-24!');
+          } else {
+            detonateDrone(world, airTarget, explodeAt, false);
+          }
+        }
+      }
+    }
     if (g.isJavelin) {
       if (g.climbTimer > 0) {
         g.climbTimer -= dt;
