@@ -15,8 +15,15 @@
 
       <div class="toolbar-group">
         <select id="map-preset" class="tb-select" title="Карта и расстановка укрытий"></select>
+        <select id="scenario-select" class="tb-select" title="Быстрые боевые сценарии в 1 клик">
+          <option value="">Сценарии...</option>
+          <option value="assault_5f">Штурм 5-этажки</option>
+          <option value="tank_push">Танковый прорыв</option>
+          <option value="night_raid">Ночной налёт БПЛА</option>
+        </select>
         <button id="spawn-neutral" class="tb-btn">+ Манекен</button>
         <button id="spawn-blue" class="tb-btn faction-blue">+ Синий</button>
+        <button id="spawn-medic" class="tb-btn faction-blue" title="Полевой медик Синих (лечит раненых союзников)">+ Медик</button>
         <select id="npc-weapon-blue" class="tb-select faction-blue-sel" title="Оружие синих NPC"></select>
         <button id="spawn-red" class="tb-btn faction-red">+ Красный</button>
         <select id="npc-weapon-red" class="tb-select faction-red-sel" title="Оружие красных NPC"></select>

@@ -377,7 +377,8 @@ export class SoundEngine {
     const now = this.ctx.currentTime;
     const L = this._droneLoops;
     const drones = world.drones || [];
-    if (world.paused || drones.length === 0) {
+    const helis = world.helicopters || [];
+    if (world.paused || (drones.length === 0 && helis.length === 0)) {
       L.fpvGain.gain.setTargetAtTime(0, now, 0.06);
       L.shGain.gain.setTargetAtTime(0, now, 0.06);
       return;
@@ -424,6 +425,12 @@ export class SoundEngine {
       const pitch = 58 + Math.min(28, bestShSpeed * 0.035);
       L.shOsc.frequency.setTargetAtTime(pitch, now, 0.08);
       L.shGain.gain.setTargetAtTime(vol, now, 0.08);
+    } else if (helis.length > 0) {
+      const h = helis[0];
+      const hd = Math.hypot(h.x - camCenterX, h.y - camCenterY);
+      const vol = Math.max(0, 1 - hd / 2000) * 0.075;
+      L.shOsc.frequency.setTargetAtTime(36, now, 0.08);
+      L.shGain.gain.setTargetAtTime(vol, now, 0.08);
     } else {
       L.shGain.gain.setTargetAtTime(0, now, 0.08);
     }
@@ -434,5 +441,38 @@ export class SoundEngine {
     if (!this.ctx) return;
     this.punchLayer({ startFreq: 95, endFreq: 28, duration: 0.28, gainVal: 0.35 });
     this.noiseLayer({ duration: 0.45, startFreq: 650, endFreq: 110, gainVal: 0.28, filterType: 'lowpass' });
+  }
+
+  glassBreak() {
+    this.init();
+    if (!this.ctx) return;
+    this.noiseLayer({ duration: 0.22, startFreq: 5200, endFreq: 1800, gainVal: 0.18, filterType: 'highpass' });
+    this.noiseLayer({ delay: 0.04, duration: 0.28, startFreq: 4200, endFreq: 1400, gainVal: 0.14, filterType: 'bandpass', q: 2.2 });
+  }
+
+  eraTrigger() {
+    this.init();
+    if (!this.ctx) return;
+    this.noiseLayer({ duration: 0.06, startFreq: 3200, endFreq: 900, gainVal: 0.35, filterType: 'bandpass', q: 1.5, saturate: true });
+    this.punchLayer({ startFreq: 180, endFreq: 55, duration: 0.12, gainVal: 0.42 });
+  }
+
+  siren() {
+    this.init();
+    if (!this.ctx) return;
+    const t0 = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(340, t0);
+    osc.frequency.linearRampToValueAtTime(620, t0 + 0.65);
+    osc.frequency.linearRampToValueAtTime(340, t0 + 1.3);
+    gain.gain.setValueAtTime(0.001, t0);
+    gain.gain.linearRampToValueAtTime(0.055, t0 + 0.12);
+    gain.gain.exponentialRampToValueAtTime(0.001, t0 + 1.35);
+    osc.connect(gain);
+    gain.connect(this.ctx.destination);
+    osc.start(t0);
+    osc.stop(t0 + 1.36);
   }
 }

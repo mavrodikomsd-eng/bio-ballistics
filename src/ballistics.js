@@ -50,14 +50,15 @@ export function applyBallisticImpact(person, segId, t, hitX, hitY, dirX, dirY, p
   const radialRatio = Math.min(1, radialDist / Math.max(1, seg.radius));
   const isGrazing = radialRatio > 0.72;
 
-  // Impulse on ragdoll nodes (capped so bullets stagger realistically without launching bodies)
+  // Impulse on ragdoll nodes (realistic stagger without launching bodies into the air)
   const a = person.pts[seg.a];
   const b = person.pts[seg.b];
-  const impulse = Math.min(6.5, projectile.energy * 0.018);
+  const impulse = Math.min(2.1, projectile.energy * 0.0055);
   a.ox -= dirX * impulse * (1 - t);
-  a.oy -= dirY * impulse * (1 - t);
+  a.oy -= Math.max(-0.5, dirY * impulse * (1 - t) * 0.5);
   b.ox -= dirX * impulse * t;
-  b.oy -= dirY * impulse * t;
+  b.oy -= Math.max(-0.5, dirY * impulse * t * 0.5);
+  if (impulse > 1.2) person.anchorX = null;
 
   const armorRes = resolveArmorHit(person, segId, projectile.penetration, projectile.energy, 0, world);
 

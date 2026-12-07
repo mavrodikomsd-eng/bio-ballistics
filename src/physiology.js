@@ -616,16 +616,24 @@ export function stepCombatAI(person, allPeople, dt, world) {
     }
   }
 
-  // Aim right arm (elbowR + handR) parallel toward target chest / drone
+  // Aim both arms naturally along weapon grip (handR) & forend (handL)
   const shoulder = person.pts.neck;
   const dx = targetX - shoulder.x;
   const dy = targetY - shoulder.y;
   const angle = Math.atan2(dy, dx);
+  const cosA = Math.cos(angle);
+  const sinA = Math.sin(angle);
   person.aimAngle = angle;
-  person.pts.elbowR.x += (shoulder.x + Math.cos(angle) * 26 - person.pts.elbowR.x) * 0.35;
-  person.pts.elbowR.y += (shoulder.y + Math.sin(angle) * 26 - person.pts.elbowR.y) * 0.35;
-  person.pts.handR.x += (shoulder.x + Math.cos(angle) * 48 - person.pts.handR.x) * 0.38;
-  person.pts.handR.y += (shoulder.y + Math.sin(angle) * 48 - person.pts.handR.y) * 0.38;
+  person.pts.elbowR.x += (shoulder.x + cosA * 14 - person.pts.elbowR.x) * 0.35;
+  person.pts.elbowR.y += (shoulder.y + 8 + sinA * 14 - person.pts.elbowR.y) * 0.35;
+  person.pts.handR.x += (shoulder.x + cosA * 26 - person.pts.handR.x) * 0.42;
+  person.pts.handR.y += (shoulder.y + 4 + sinA * 26 - person.pts.handR.y) * 0.42;
+  if (!person.aiState.startsWith('Самопомощь') && !person.aiState.startsWith('Ошибка')) {
+    person.pts.elbowL.x += (shoulder.x + cosA * 26 - person.pts.elbowL.x) * 0.32;
+    person.pts.elbowL.y += (shoulder.y + 10 + sinA * 26 - person.pts.elbowL.y) * 0.32;
+    person.pts.handL.x += (shoulder.x + cosA * 46 - person.pts.handL.x) * 0.38;
+    person.pts.handL.y += (shoulder.y + 4 + sinA * 46 - person.pts.handL.y) * 0.38;
+  }
 
   person.aiFireCooldown -= dt;
   if (person.aiFireCooldown <= 0 && clearShot) {
@@ -691,4 +699,88 @@ export function stepCombatAI(person, allPeople, dt, world) {
     const shotAngle = angle + (Math.random() - 0.5) * inaccuracy;
     world.fireProjectileFrom(muzzleX, muzzleY, shotAngle, weapon?.id || 'ak74', person.id);
   }
+}
+
+export function stepMedicAI(medic, allPeople, dt, world) {
+  if (!medic.isMedic || medic.cardiacArrest || medic.concussion) return false;
+  if (medic.consciousness !== 'alive' && medic.consciousness !== 'shock') return false;
+  if (medic.inVehicleId != null) return false;
+
+  medic._medicCd = Math.max(0, (medic._medicCd || 0) - dt);
+
+  let patient = null;
+  let bestDist = 1100;
+  for (const other of allPeople) {
+    if (other.id === medic.id || other.faction !== medic.faction || other.inVehicleId != null) continue;
+    const needsHelp = other.wounds.some((w) => !w.treated)
+      || other.pneumothorax
+      || other.cardiacArrest
+      || other.segments.some((s) => s.fractured && !s.splinted);
+    if (!needsHelp) continue;
+    if (other.consciousness === 'dead' && !other.cardiacArrest) continue;
+    const d = Math.hypot(other.pts.chest.x - medic.pts.chest.x, other.pts.chest.y - medic.pts.chest.y);
+    if (d < bestDist) {
+      bestDist = d;
+      patient = other;
+    }
+  }
+  if (!patient) return false;
+
+  const dx = patient.pts.chest.x - medic.pts.chest.x;
+  medic.facing = dx >= 0 ? 1 : -1;
+  if (Math.abs(dx) > 54) {
+    medic.walkDir = medic.facing;
+    medic.crouchCover = false;
+    medic.aiState = `Медик -> #${patient.id}`;
+    return true;
+  }
+
+  medic.walkDir = 0;
+  medic.crouchCover = true;
+  medic.aiState = `Лечит #${patient.id}`;
+  const tx = patient.pts.chest.x;
+  const ty = patient.pts.chest.y;
+  medic.pts.handL.x += (tx - medic.pts.handL.x) * 0.25;
+  medic.pts.handL.y += (ty - medic.pts.handL.y) * 0.25;
+  medic.pts.handR.x += (tx - medic.pts.handR.x) * 0.22;
+  medic.pts.handR.y += (ty - medic.pts.handR.y) * 0.22;
+
+  if (medic._medicCd <= 0) {
+    medic._medicCd = 1.15;
+    const art = patient.wounds.find((w) => !w.treated && w.bleedType === 'arterial');
+    if (art) {
+      const seg = patient.segments.find((s) => s.id === art.segId);
+      if (seg?.limb) {
+        const targetSegId = seg.parentSeg || seg.id;
+        patient.tourniquets[targetSegId] = { timeSec: 0, limb: seg.limb, ischemiaWarned: false };
+      }
+      art.treated = true;
+      art.bleedRateMl = 0;
+      world.log(`Медик #${medic.id} наложил жгут бойцу #${patient.id}.`);
+    } else if (patient.pneumothorax) {
+      patient.pneumothorax = false;
+      patient.pneumoSeverity = 0;
+      world.log(`Медик #${medic.id} устранил пневмоторакс у #${patient.id}.`);
+    } else if (patient.cardiacArrest) {
+      patient.cardiacArrest = false;
+      patient.consciousness = 'unconscious';
+      patient.bloodVolume = Math.max(patient.bloodVolume, 2600);
+      patient.bpm = 86;
+      world.log(`Медик #${medic.id} реанимировал бойца #${patient.id}!`);
+    } else {
+      const minor = patient.wounds.find((w) => !w.treated);
+      if (minor) {
+        minor.treated = true;
+        minor.bleedRateMl = 0;
+        world.log(`Медик #${medic.id} перевязал рану у #${patient.id}.`);
+      } else {
+        const frac = patient.segments.find((s) => s.fractured && !s.splinted);
+        if (frac) {
+          frac.splinted = true;
+          world.log(`Медик #${medic.id} наложил шину бойцу #${patient.id}.`);
+        }
+      }
+    }
+  }
+  return true;
 }

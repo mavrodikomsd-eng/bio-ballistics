@@ -198,6 +198,7 @@ export function renderWorld(ctx, world) {
       ctx.rotate(d.angle);
 
       if (d.type === 'shahed') {
+        ctx.scale(2.15, 2.15);
         // Realistic Shahed-136 / Geran-2 delta wing
         ctx.fillStyle = '#272c35';
         ctx.strokeStyle = '#64748b';
@@ -232,6 +233,7 @@ export function renderWorld(ctx, world) {
         ctx.lineTo(-22, 8 * Math.sin(d.rotorPhase));
         ctx.stroke();
       } else if (d.type === 'lancet') {
+        ctx.scale(1.75, 1.75);
         // Lancet loitering munition with double X-wings + optical seeker nose
         ctx.fillStyle = '#334155';
         ctx.strokeStyle = '#94a3b8';
@@ -252,7 +254,8 @@ export function renderWorld(ctx, world) {
         ctx.moveTo(-10, 0); ctx.lineTo(-17, -10);
         ctx.moveTo(-10, 0); ctx.lineTo(-17, 10);
         ctx.stroke();
-      } else if (d.type === 'heavy_hex') {
+      } else if (d.type === 'heavy_hex' || d.type === 'cluster_hex') {
+        ctx.scale(1.45, 1.45);
         // Heavy Hexacopter (Baba-Yaga)
         ctx.rotate(-d.angle * 0.8);
         ctx.fillStyle = '#18181b';
@@ -284,9 +287,10 @@ export function renderWorld(ctx, world) {
           ctx.fill();
         }
       } else {
-        // Realistic Carbon FPV Quadcopter (Kamikaze / VOG-drop)
+        // Realistic Carbon FPV Quadcopter (Kamikaze / VOG-drop / Fiber-optic)
         const tilt = Math.max(-0.55, Math.min(0.55, d.vx * 0.0012));
         ctx.rotate(-d.angle + tilt);
+        ctx.scale(0.82, 0.82);
         // Carbon arms + motors
         ctx.strokeStyle = '#334155';
         ctx.lineWidth = 2.2;
@@ -438,17 +442,31 @@ export function renderWorld(ctx, world) {
           ctx.fillStyle = '#374151';
           ctx.beginPath(); ctx.arc(wx, 76, 17, 0, Math.PI * 2); ctx.fill();
         }
-        // Cast turret + 125mm smoothbore gun + APS pods
-        ctx.fillStyle = '#252e23';
-        ctx.strokeStyle = '#18181b';
-        ctx.beginPath();
-        ctx.moveTo(-125, -48); ctx.lineTo(-78, -118); ctx.lineTo(92, -118); ctx.lineTo(135, -48);
-        ctx.closePath(); ctx.fill(); ctx.stroke();
-        ctx.fillStyle = '#1f2937';
-        ctx.fillRect(118, -92, 245, 13);
-        ctx.fillRect(215, -96, 36, 21);
-        ctx.fillStyle = prop.apsCd <= 0 ? '#22c55e' : '#ef4444';
-        ctx.fillRect(-95, -126, 22, 10);
+        if (!prop.turretBlown) {
+          // Cast turret + 125mm smoothbore gun + APS pods
+          ctx.fillStyle = '#252e23';
+          ctx.strokeStyle = '#18181b';
+          ctx.beginPath();
+          ctx.moveTo(-125, -48); ctx.lineTo(-78, -118); ctx.lineTo(92, -118); ctx.lineTo(135, -48);
+          ctx.closePath(); ctx.fill(); ctx.stroke();
+          ctx.fillStyle = '#1f2937';
+          ctx.fillRect(118, -92, 245, 13);
+          ctx.fillRect(215, -96, 36, 21);
+          ctx.fillStyle = prop.apsCd <= 0 ? '#22c55e' : '#ef4444';
+          ctx.fillRect(-95, -126, 22, 10);
+        }
+        if (prop._cookOff) {
+          // Cook-off ammo jet shooting out of turret ring
+          const jh = 75 + Math.random() * 65;
+          const grad = ctx.createLinearGradient(0, -48, 0, -48 - jh);
+          grad.addColorStop(0, 'rgba(255, 255, 255, 0.95)');
+          grad.addColorStop(0.35, 'rgba(249, 115, 22, 0.9)');
+          grad.addColorStop(1, 'rgba(239, 68, 68, 0)');
+          ctx.fillStyle = grad;
+          ctx.beginPath();
+          ctx.moveTo(-26, -48); ctx.lineTo(0, -48 - jh); ctx.lineTo(26, -48);
+          ctx.closePath(); ctx.fill();
+        }
         // Kontakt-5 ERA bricks along hull & turret front
         const eraLeft = prop.eraBlocks || 0;
         for (let eb = 0; eb < eraLeft; eb++) {
@@ -1177,6 +1195,7 @@ function renderPhysicalGuns(ctx, world) {
       ctx.translate(gun.x - Math.cos(angle) * recoil, gun.y - Math.sin(angle) * recoil);
       ctx.rotate(angle);
       if (flip < 0) ctx.scale(1, -1);
+      if (isHeld) ctx.translate(6, -2);
       drawWeaponShape(ctx, gun.weaponId, hasSup, hasOptic, gun.boltOffset || 0, gun.muzzleFlash || 0);
       ctx.restore();
     }
@@ -2158,8 +2177,19 @@ function renderPerson(ctx, person, world) {
     ctx.translate(h.x, h.y);
     ctx.rotate(armAngle);
     if (flip < 0) ctx.scale(1, -1);
+    ctx.translate(6, -2);
     drawWeaponShape(ctx, person.weaponId || 'ak74', false, false, person.boltOffset || 0, person.muzzleFlash || 0);
     ctx.restore();
+  }
+
+  // Field Medic red cross badge on chest/helmet
+  if (person.isMedic) {
+    const ch = person.pts.chest;
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(ch.x - 6, ch.y - 6, 12, 12);
+    ctx.fillStyle = '#dc2626';
+    ctx.fillRect(ch.x - 1.5, ch.y - 4.5, 3, 9);
+    ctx.fillRect(ch.x - 4.5, ch.y - 1.5, 9, 3);
   }
 
   // Label
@@ -2167,7 +2197,7 @@ function renderPerson(ctx, person, world) {
   ctx.font = '600 11px monospace';
   ctx.textAlign = 'center';
   ctx.fillStyle = isSelected ? '#38bdf8' : '#94a3b8';
-  const tag = person.faction === 'blue' ? ' [С]' : person.faction === 'red' ? ' [К]' : '';
+  const tag = person.isMedic ? ' [МЕД]' : person.faction === 'blue' ? ' [С]' : person.faction === 'red' ? ' [К]' : '';
   ctx.fillText(`#${person.id}${tag}`, head.x, head.y - 25);
 }
 
