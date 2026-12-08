@@ -317,13 +317,13 @@ function isObstacleAt(world, px, py, pad = 22) {
   return null;
 }
 
-function getHighestObstacleTopAhead(world, x, dirX, range = 220) {
+export function getHighestObstacleTopAhead(world, x, dirX, range = 520) {
   let minY = world.floorY;
   if (!world.props) return minY;
   for (const prp of world.props) {
     if (prp.material === 'glass' || prp.material === 'net') continue;
     const dx = prp.x - x;
-    if (dx * dirX >= -40 && Math.abs(dx) <= range + prp.w * 0.5) {
+    if (dx * dirX >= -60 && Math.abs(dx) <= range + prp.w * 0.5) {
       const top = prp.y - prp.h * 0.5;
       if (top < minY) minY = top;
     }
@@ -478,20 +478,21 @@ export function stepDrones(world, dt, explodeAt) {
         } else if (person) {
           const hasLoS = hasLineOfSight(world, d.x, d.y, person.pts.chest.x, person.pts.chest.y);
           const distToTgt = Math.hypot(person.pts.chest.x - d.x, person.pts.chest.y - d.y);
+          const dirToTgt = Math.sign(person.pts.chest.x - d.x) || 1;
+          const lookRange = Math.max(460, Math.abs(d.vx) * 1.35 + 220);
+          const highRoof = getHighestObstacleTopAhead(world, d.x, dirToTgt, lookRange);
           if (isBomber) {
             aimX = person.pts.chest.x;
-            const highRoof = getHighestObstacleTopAhead(world, d.x, Math.sign(person.pts.chest.x - d.x) || 1, 200);
-            aimY = Math.max(70, Math.min(person.pts.chest.y - 230, highRoof - 110));
+            aimY = Math.max(55, Math.min(person.pts.chest.y - 240, highRoof - 160));
             if (Math.abs(d.x - person.pts.chest.x) < 28 && d.y < person.pts.chest.y - 95) {
               dropDroneMunition(world, d);
             }
           } else if (!hasLoS && distToTgt > 130) {
-            // Obstacle blocking direct dive: climb above roof/wall and flank!
+            // Obstacle blocking direct dive: climb well above roof/wall from afar and flank!
             d.state = 'patrol';
             d.diving = false;
-            const highRoof = getHighestObstacleTopAhead(world, d.x, Math.sign(person.pts.chest.x - d.x) || 1, 240);
             aimX = person.pts.chest.x;
-            aimY = Math.max(65, Math.min(d.y - 90, highRoof - 105));
+            aimY = Math.max(50, Math.min(d.y - 110, highRoof - 165));
           } else {
             d.diving = true;
             d.state = 'diving';
@@ -499,22 +500,26 @@ export function stepDrones(world, dt, explodeAt) {
             aimY = person.pts.chest.y;
           }
         } else {
-          // Smart patrol: fly over buildings & climb over obstacles ahead
+          // Smart patrol: detect tall buildings far ahead and climb well over roofs
           d.state = 'patrol';
           if (d.x < 140) d.patrolDir = 1;
           if (d.x > world.width - 140) d.patrolDir = -1;
-          const highRoof = getHighestObstacleTopAhead(world, d.x, d.patrolDir, 260);
+          const lookRange = Math.max(480, Math.abs(d.vx) * 1.45 + 240);
+          const highRoof = getHighestObstacleTopAhead(world, d.x, d.patrolDir, lookRange);
+          const clearance = (d.type === 'shahed' || d.type === 'lancet') ? 195 : 155;
           const basePatrolY = world.floorY - d.spec.patrolAlt + Math.sin(d.patrolTime * 2.2) * 20;
-          aimX = d.x + d.patrolDir * 260;
-          aimY = Math.max(60, Math.min(basePatrolY, highRoof - 120));
+          aimX = d.x + d.patrolDir * 300;
+          aimY = Math.max(45, Math.min(basePatrolY, highRoof - clearance));
         }
       }
 
-      // Forward collision avoidance in autopilot (prevent flying blindly into walls unless close to locked target)
+      // Long-range forward terrain/building avoidance in autopilot
       if (d.controlMode !== 'manual') {
-        const obs = isObstacleAt(world, d.x + d.vx * 0.35, d.y + d.vy * 0.35, 22);
-        if (obs && obs !== d.lockedProp && (!d.diving || Math.hypot(aimX - d.x, aimY - d.y) > 135)) {
-          aimY = Math.min(aimY, obs.y - obs.h * 0.5 - 95);
+        const obsNear = isObstacleAt(world, d.x + d.vx * 0.45, d.y + d.vy * 0.45, 28);
+        const obsFar = isObstacleAt(world, d.x + d.vx * 0.95, d.y + d.vy * 0.95, 34);
+        const obs = obsNear || obsFar;
+        if (obs && obs !== d.lockedProp && (!d.diving || Math.hypot(aimX - d.x, aimY - d.y) > 140)) {
+          aimY = Math.max(45, Math.min(aimY, obs.y - obs.h * 0.5 - 150));
         }
       }
 

@@ -6,7 +6,7 @@ import { applyBallisticImpact, applyMeleeHit, findHitSegment } from './ballistic
 import { renderWorld, renderECG } from './renderer.js';
 import { SoundEngine } from './audio.js';
 import { initYandexSDK, maybeShowInterstitial } from './ysdk.js';
-import { createDrone, stepDrones, hitDronesWithProjectile, dropDroneMunition, detonateDrone } from './drones.js';
+import { createDrone, stepDrones, hitDronesWithProjectile, dropDroneMunition, detonateDrone, getHighestObstacleTopAhead } from './drones.js';
 
 const canvas = document.getElementById('sim-canvas');
 const ctx = canvas.getContext('2d');
@@ -2365,14 +2365,21 @@ function tick(now) {
     const g = world.grenades[i];
     let hitSomething = false;
     if (g.isManpads) {
-      // Homing ground-to-air missile tracks helicopters or drones
+      // Homing ground-to-air missile tracks helicopters or drones, climbing over tall buildings in its path
       const airTarget = world.helicopters[0] || world.drones.find((d) => !d.dead && !d.falling);
       if (airTarget) {
         const dx = airTarget.x - g.x;
         const dy = airTarget.y - g.y;
         const dist = Math.hypot(dx, dy) || 1;
-        g.vx = (dx / dist) * 920;
-        g.vy = (dy / dist) * 920;
+        const highAhead = getHighestObstacleTopAhead(world, g.x, Math.sign(dx) || 1, Math.min(380, Math.abs(dx)));
+        let aimY = airTarget.y;
+        if (dist > 140 && highAhead < g.y + 40 && highAhead < airTarget.y + 80) {
+          aimY = Math.min(aimY, highAhead - 110);
+        }
+        const ady = aimY - g.y;
+        const adist = Math.hypot(dx, ady) || 1;
+        g.vx = (dx / adist) * 920;
+        g.vy = (ady / adist) * 920;
         if (dist < 32) {
           hitSomething = true;
           if (world.helicopters.includes(airTarget)) {
@@ -2388,8 +2395,13 @@ function tick(now) {
       }
     }
     if (g.isJavelin) {
+      const highAhead = getHighestObstacleTopAhead(world, g.x, Math.sign(g.targetX - g.x) || 1, 480);
       if (g.climbTimer > 0) {
         g.climbTimer -= dt;
+        if (g.y > highAhead - 140) {
+          g.climbTimer = Math.max(g.climbTimer, 0.08);
+          g.vy = Math.min(g.vy, -560);
+        }
       } else if (!g.diving) {
         g.diving = true;
         const dx = g.targetX - g.x;
@@ -2560,8 +2572,10 @@ function tick(now) {
     h.rocketCd = Math.max(0, h.rocketCd - dt);
     if (h.x < 180) h.facing = 1;
     if (h.x > world.width - 180) h.facing = -1;
+    const heliRoof = getHighestObstacleTopAhead(world, h.x, h.facing, 580);
+    const targetHeliY = Math.max(85, Math.min(world.floorY - 380, heliRoof - 175));
     h.x += h.facing * 155 * dt;
-    h.y += Math.sin(h.rotorPhase * 0.08) * 18 * dt;
+    h.y += (targetHeliY - h.y) * Math.min(1, dt * 2.2) + Math.sin(h.rotorPhase * 0.08) * 16 * dt;
 
     let tgt = null;
     let bestHd = 1100;
