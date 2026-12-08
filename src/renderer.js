@@ -213,7 +213,42 @@ export function renderWorld(ctx, world) {
       ctx.translate(d.x, d.y);
       ctx.rotate(d.angle);
 
-      if (d.type === 'shahed') {
+      if (d.type === 'geran5') {
+        ctx.scale(2.25, 2.25);
+        // Geran-5 jet-powered stealth delta-wing UAV
+        ctx.fillStyle = '#18181b';
+        ctx.strokeStyle = '#94a3b8';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(30, 0);
+        ctx.lineTo(10, -5);
+        ctx.lineTo(-18, -22);
+        ctx.lineTo(-22, -20);
+        ctx.lineTo(-16, -6);
+        ctx.lineTo(-22, 0);
+        ctx.lineTo(-16, 6);
+        ctx.lineTo(-22, 20);
+        ctx.lineTo(-18, 22);
+        ctx.lineTo(10, 5);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        // Dorsal turbojet intake & exhaust nozzle
+        ctx.fillStyle = '#334155';
+        ctx.fillRect(-19, -3.5, 38, 7);
+        ctx.fillStyle = '#0f172a';
+        ctx.fillRect(-23, -3, 5, 6);
+        // Afterburner jet flame (blue-white core + orange plume)
+        const flame = 10 + Math.random() * 7;
+        ctx.fillStyle = 'rgba(249, 115, 22, 0.9)';
+        ctx.beginPath();
+        ctx.moveTo(-23, -2.5); ctx.lineTo(-23 - flame, 0); ctx.lineTo(-23, 2.5);
+        ctx.closePath(); ctx.fill();
+        ctx.fillStyle = 'rgba(125, 211, 252, 0.95)';
+        ctx.beginPath();
+        ctx.moveTo(-23, -1.4); ctx.lineTo(-23 - flame * 0.55, 0); ctx.lineTo(-23, 1.4);
+        ctx.closePath(); ctx.fill();
+      } else if (d.type === 'shahed') {
         ctx.scale(2.15, 2.15);
         // Realistic Shahed-136 / Geran-2 delta wing
         ctx.fillStyle = '#272c35';

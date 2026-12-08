@@ -116,6 +116,24 @@ export const DRONE_SPECS = {
     detectRange: 1350,
     highApproach: true,
   },
+  geran5: {
+    name: 'Реактивный БПЛА «Герань-5»',
+    speed: 780,
+    diveSpeed: 1080,
+    turnRate: 4.2,
+    hp: 210,
+    radius: 44,
+    blastRadius: 320,
+    shrapnel: 58,
+    blastEnergy: 410,
+    barotrauma: true,
+    payload: 0,
+    patrolAlt: 620,
+    detectRange: 1550,
+    highApproach: true,
+    isJet: true,
+    ewImmune: true,
+  },
 };
 
 let nextDroneId = 1;
@@ -506,7 +524,7 @@ export function stepDrones(world, dt, explodeAt) {
           if (d.x > world.width - 140) d.patrolDir = -1;
           const lookRange = Math.max(480, Math.abs(d.vx) * 1.45 + 240);
           const highRoof = getHighestObstacleTopAhead(world, d.x, d.patrolDir, lookRange);
-          const clearance = (d.type === 'shahed' || d.type === 'lancet') ? 195 : 155;
+          const clearance = (d.type === 'shahed' || d.type === 'geran5' || d.type === 'lancet') ? 195 : 155;
           const basePatrolY = world.floorY - d.spec.patrolAlt + Math.sin(d.patrolTime * 2.2) * 20;
           aimX = d.x + d.patrolDir * 300;
           aimY = Math.max(45, Math.min(basePatrolY, highRoof - clearance));
@@ -541,16 +559,16 @@ export function stepDrones(world, dt, explodeAt) {
       d.x += d.vx * dt;
       d.y += d.vy * dt;
 
-      // Smoke trail when diving fast
-      if (d.diving && Math.random() < 0.35) {
+      // Jet contrail / smoke trail when diving fast or flying jet UAV
+      if ((d.spec.isJet && Math.random() < 0.75) || (d.diving && Math.random() < 0.35)) {
         world.sparks.push({
-          x: d.x - Math.cos(d.angle) * 12,
-          y: d.y - Math.sin(d.angle) * 12,
-          vx: (Math.random() - 0.5) * 15,
-          vy: (Math.random() - 0.5) * 15,
-          size: d.type === 'shahed' ? 3.5 : 2,
-          color: 'rgba(148, 163, 184, 0.55)',
-          life: 0.35,
+          x: d.x - Math.cos(d.angle) * (d.spec.isJet ? 36 : 12),
+          y: d.y - Math.sin(d.angle) * (d.spec.isJet ? 36 : 12),
+          vx: (Math.random() - 0.5) * 18,
+          vy: (Math.random() - 0.5) * 18,
+          size: d.spec.isJet ? 4.2 : d.type === 'shahed' ? 3.5 : 2,
+          color: d.spec.isJet ? (Math.random() < 0.35 ? 'rgba(249, 115, 22, 0.75)' : 'rgba(226, 232, 240, 0.5)') : 'rgba(148, 163, 184, 0.55)',
+          life: d.spec.isJet ? 0.5 : 0.35,
         });
       }
     }
@@ -576,7 +594,7 @@ export function stepDrones(world, dt, explodeAt) {
         d.y + d.spec.radius > prp.y - prp.h * 0.5 &&
         d.y - d.spec.radius < prp.y + prp.h * 0.5
       ) {
-        if (prp.material === 'net' && d.type !== 'shahed') {
+        if (prp.material === 'net' && d.type !== 'shahed' && d.type !== 'geran5') {
           prp.hp -= 45;
           detonateDrone(world, d, explodeAt, true);
           hitProp = true;

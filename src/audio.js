@@ -390,6 +390,7 @@ export class SoundEngine {
     let bestFpvDist = Infinity;
     let bestFpvSpeed = 0;
     let isHex = false;
+    let isJet = false;
     let bestShDist = Infinity;
     let bestShSpeed = 0;
 
@@ -404,17 +405,19 @@ export class SoundEngine {
           bestFpvDist = dist;
           bestFpvSpeed = spd;
           isHex = d.type === 'heavy_hex' || d.type === 'cluster_hex';
+          isJet = d.type === 'geran5';
         }
       }
     }
 
-    if (bestFpvDist < 1400) {
-      const vol = Math.max(0, 1 - bestFpvDist / 1400) * 0.075;
-      const baseHz = isHex ? 115 : 215;
-      const pitch = baseHz + Math.min(185, bestFpvSpeed * 0.22);
+    if (bestFpvDist < (isJet ? 1850 : 1400)) {
+      const range = isJet ? 1850 : 1400;
+      const vol = Math.max(0, 1 - bestFpvDist / range) * (isJet ? 0.095 : 0.075);
+      const baseHz = isJet ? 480 : isHex ? 115 : 215;
+      const pitch = baseHz + Math.min(isJet ? 360 : 185, bestFpvSpeed * (isJet ? 0.34 : 0.22));
       L.fpvOsc1.frequency.setTargetAtTime(pitch, now, 0.05);
-      L.fpvOsc2.frequency.setTargetAtTime(pitch * 1.035, now, 0.05);
-      L.fpvFilter.frequency.setTargetAtTime(pitch * 2.1, now, 0.05);
+      L.fpvOsc2.frequency.setTargetAtTime(pitch * (isJet ? 1.5 : 1.035), now, 0.05);
+      L.fpvFilter.frequency.setTargetAtTime(pitch * (isJet ? 3.2 : 2.1), now, 0.05);
       L.fpvGain.gain.setTargetAtTime(vol, now, 0.06);
     } else {
       L.fpvGain.gain.setTargetAtTime(0, now, 0.06);
