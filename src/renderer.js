@@ -127,16 +127,32 @@ export function renderWorld(ctx, world) {
     ctx.setLineDash([]);
   }
 
-  // Grenades, RPGs, Javelin & Mortar shells
+  // Grenades, RPGs, Javelin, MANPADS & Mortar shells
   for (const g of world.grenades) {
-    if (g.isJavelin) {
+    if (g.isJavelin || g.isManpads) {
       ctx.save();
       ctx.translate(g.x, g.y);
       ctx.rotate(Math.atan2(g.vy, g.vx));
-      ctx.fillStyle = '#e2e8f0';
-      ctx.fillRect(-10, -2.5, 20, 5);
+      ctx.fillStyle = g.isManpads ? '#cbd5e1' : '#e2e8f0';
+      ctx.fillRect(-13, -2.5, 26, 5);
+      ctx.fillStyle = g.isManpads ? '#ef4444' : '#38bdf8';
+      ctx.fillRect(10, -2.5, 4, 5); // seeker nose cone
+      ctx.fillStyle = '#475569';
+      ctx.fillRect(-12, -5.5, 4, 11); // tail fins
       ctx.fillStyle = '#f97316';
-      ctx.beginPath(); ctx.arc(-12, 0, 3.5, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(-15, 0, 4, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#fef08a';
+      ctx.beginPath(); ctx.arc(-14, 0, 2, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+    } else if (g.isRpg) {
+      ctx.save();
+      ctx.translate(g.x, g.y);
+      ctx.rotate(Math.atan2(g.vy, g.vx));
+      ctx.fillStyle = '#4d7c0f';
+      ctx.fillRect(-11, -3, 18, 6);
+      ctx.beginPath(); ctx.moveTo(7, -4); ctx.lineTo(14, 0); ctx.lineTo(7, 4); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = '#f97316';
+      ctx.beginPath(); ctx.arc(-13, 0, 3, 0, Math.PI * 2); ctx.fill();
       ctx.restore();
     } else if (g.isMortar) {
       ctx.save();

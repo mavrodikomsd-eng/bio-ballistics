@@ -2363,16 +2363,17 @@ function tick(now) {
   // Step grenades, RPG, Javelin & Mortar shells
   for (let i = world.grenades.length - 1; i >= 0; i--) {
     const g = world.grenades[i];
+    let hitSomething = false;
     if (g.isManpads) {
       // Homing ground-to-air missile tracks helicopters or drones
-      let airTarget = world.helicopters[0] || world.drones.find((d) => !d.dead && !d.falling);
+      const airTarget = world.helicopters[0] || world.drones.find((d) => !d.dead && !d.falling);
       if (airTarget) {
         const dx = airTarget.x - g.x;
         const dy = airTarget.y - g.y;
         const dist = Math.hypot(dx, dy) || 1;
         g.vx = (dx / dist) * 920;
         g.vy = (dy / dist) * 920;
-        if (dist < 28) {
+        if (dist < 32) {
           hitSomething = true;
           if (world.helicopters.includes(airTarget)) {
             airTarget.hp -= 520;
@@ -2381,6 +2382,9 @@ function tick(now) {
             detonateDrone(world, airTarget, explodeAt, false);
           }
         }
+      }
+      if (Math.random() < 0.65 && world.sparks.length < 160) {
+        world.sparks.push({ x: g.x, y: g.y, vx: (Math.random() - 0.5) * 20, vy: (Math.random() - 0.5) * 20, size: 3, color: '#fbbf24', life: 0.25 });
       }
     }
     if (g.isJavelin) {
@@ -2400,7 +2404,7 @@ function tick(now) {
     if (!g.isRpg) g.vy += 650 * dt;
     g.fuse -= dt;
 
-    let hitSomething = g.fuse <= 0 || g.y >= world.floorY - 4 || g.x < 10 || g.x > world.width - 10;
+    if (g.fuse <= 0 || g.y >= world.floorY - 4 || g.x < 10 || g.x > world.width - 10) hitSomething = true;
     if ((g.isRpg || g.isMolotov || g.impactDetonate) && !hitSomething && !(g.isJavelin && g.climbTimer > 0)) {
       for (const p of world.people) {
         if (p.inVehicleId != null) continue;
